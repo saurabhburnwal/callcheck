@@ -10,6 +10,24 @@ CallCheck helps people check a "police" call **while it is happening**. It tells
 >
 > **Scam chosen: Digital arrest / fake police or CBI.** It is one of the highest-loss scams in India, and it mostly targets elderly people.
 
+## Chosen vertical
+
+- **Challenge:** Fraud Shield: Fighting AI-Powered Scams
+- **Stage:** 02, The hook (trust and panic)
+- **Scam:** Digital arrest / fake police or CBI
+- **Persona:** elderly parents, first-time smartphone users, students and job seekers who are scared and rushed, often while still on the call.
+
+## Assumptions
+
+- Users are in India, so the help shown is 1930, 112, cybercrime.gov.in and Sanchar Saathi (Chakshu).
+- The user may still be on the call, frightened, and unable to type. That is why there are yes/no questions, voice input, read-aloud and one-tap buttons.
+- Any "officer" who arrests someone over a phone or video call, demands secrecy, or asks for money is a scammer. "Digital arrest" does not exist in Indian law (MHA / I4C advisories).
+- The AI can be wrong, slow or unavailable. Rules set a minimum verdict, verified advice is the fallback, and the rules also run on the phone when offline.
+- CallCheck does not verify a caller's identity, and it gives safety guidance, not legal advice.
+- The UI is in English, as the event requires. Hindi read-aloud is optional audio only.
+- Free-tier Gemini quotas are expected, so keys rotate and fall back to Groq, then to the rules. Rate limiting is in memory per Cloud Run instance, which is enough at this scale.
+- No user data is stored. Each request is processed once and discarded.
+
 ---
 
 ## The problem
@@ -130,6 +148,20 @@ The prompt is in `src/lib/gemini.ts`. It is designed so the AI is useful to a fr
 - High-contrast colour tokens in light and dark modes. Visible `:focus-visible` rings.
 - Respects `prefers-reduced-motion`. A **Bigger text** toggle scales all text and is remembered on the device.
 - Voice input and read-aloud output for users who cannot type or read easily.
+
+## Testing
+
+`npm test` runs Vitest: 11 test files, 96 tests. They cover:
+
+- the rule engine and scoring
+- the safety-first merge and AI output sanitising, including a prompt injection that cannot lower a verdict
+- API input validation, body size limits, and `429` with `Retry-After`
+- Gemini key rotation, `429` cooldown and Groq failover
+- photo check validation, the rules floor and the fail-soft path
+- voice routes (`/api/speak`, `/api/transcribe`): type and size checks, rate limits, fail-soft
+- share-target parsing, the family alert, and the Hindi spoken advice
+
+`npm run lint`, `npm run typecheck` and `npm run build` are also part of the gate before every deploy.
 
 ## Run locally
 
