@@ -135,6 +135,14 @@ export function ScamChecker() {
   const yesIds: string[] = GUIDED.map((q) => q.id).filter((id) => answers[id] === 'yes');
   // A strong sign (e.g. "digital arrest", or an "officer" asking for money): show safety advice at once.
   const strongSign = yesIds.length > 0 && detectRedFlags('', yesIds).verdict === 'SCAM';
+  // Announce the strong-sign box as an alert only on the screen where it first appears.
+  const [alertScreen, setAlertScreen] = useState<string | null>(null);
+  useEffect(() => {
+    // Records which screen first showed the alert; must run after render.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (strongSign && alertScreen === null) setAlertScreen(screenKey);
+  }, [strongSign, alertScreen, screenKey]);
+  const announceAlert = alertScreen === null || alertScreen === screenKey;
 
   async function runCheck() {
     const fromQuestions = view.kind !== 'describe' || view.fromQuestions;
@@ -194,6 +202,7 @@ export function ScamChecker() {
   }
 
   function reset() {
+    setAlertScreen(null);
     setAnswers({});
     setText('');
     setError(null);
@@ -289,7 +298,7 @@ export function ScamChecker() {
           <div className="h-full rounded-full bg-primary" style={{ width: `${(step / GUIDED.length) * 100}%` }} />
         </div>
 
-        {strongSign && <StrongSignAlert onSee={() => void runCheck()} />}
+        {strongSign && <StrongSignAlert announce={announceAlert} onSee={() => void runCheck()} />}
 
         <h1 ref={headingRef} tabIndex={-1} className={`${heading} mt-8`}>
           {q.question}
@@ -361,7 +370,7 @@ export function ScamChecker() {
             : 'Speak or type what the caller said or sent. Short is fine.'}
         </p>
 
-        {strongSign && <StrongSignAlert onSee={() => void runCheck()} />}
+        {strongSign && <StrongSignAlert announce={announceAlert} onSee={() => void runCheck()} />}
 
         {/* Voice first: many users find speaking much easier than typing. */}
         {voice.supported && (
@@ -531,10 +540,10 @@ export function ScamChecker() {
 }
 
 /** Shown as soon as an answer is a strong digital arrest sign, before any server call. */
-function StrongSignAlert({ onSee }: { onSee: () => void }) {
+function StrongSignAlert({ announce, onSee }: { announce: boolean; onSee: () => void }) {
   return (
-    // role="status", not "alert": it re-mounts on every question and must not be re-shouted each time.
-    <div role="status" className="mt-6 rounded-2xl border-2 border-danger bg-danger-soft p-5">
+    // An alert the first time only; on later questions it stays visible without being re-announced.
+    <div role={announce ? 'alert' : undefined} className="mt-6 rounded-2xl border-2 border-danger bg-danger-soft p-5">
       <p className="text-2xl font-bold text-danger">This is likely a scam. You can end the call now.</p>
       <p className="mt-2 text-lg">Real police never arrest anyone or ask for money on a phone or video call.</p>
       <button type="button" onClick={onSee} className={`mt-4 ${bigButton} bg-danger text-white`}>

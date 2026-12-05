@@ -17,6 +17,7 @@ export function useReadAloud() {
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   // Bumped by every stop() or new speak(), so a late reply or timer from an older request does nothing.
   const requestRef = useRef(0);
+  const fetchAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (!('speechSynthesis' in window)) return;
@@ -35,6 +36,8 @@ export function useReadAloud() {
 
   const stop = useCallback(() => {
     requestRef.current += 1;
+    fetchAbortRef.current?.abort();
+    fetchAbortRef.current = null;
     utteranceRef.current = null;
     audioRef.current?.pause();
     audioRef.current = null;
@@ -84,12 +87,16 @@ export function useReadAloud() {
       setSpeakError(null);
       setSpeaking(true);
       const voice = lang === 'hi-IN' ? hindiVoice : null;
+      // Stop() or a screen change aborts this request, so audio never plays late.
+      const controller = new AbortController();
+      fetchAbortRef.current = controller;
       try {
         const response = await fetch('/api/speak', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ text: message.slice(0, 1500), lang }),
-          signal: AbortSignal.timeout(10_000),
+          // AbortSignal.any is missing on older phones; the Stop abort still works there.
+          signal: typeof AbortSignal.any === 'function' ? AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]) : controller.signal,
         });
         if (!response.ok) throw new Error(String(response.status));
         const blob = await response.blob();
