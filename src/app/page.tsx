@@ -1,5 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
+import { InstallApp } from '@/components/InstallApp';
 import { ScamChecker } from '@/components/ScamChecker';
 import { TextSizeToggle } from '@/components/TextSizeToggle';
 import { checklistQuestions } from '@/lib/rules';
@@ -25,7 +26,7 @@ export default function Home() {
         </div>
       </header>
 
-      <main id="main" className="mx-auto w-full max-w-6xl px-4 pb-10">
+      <main id="main" className="mx-auto w-full max-w-6xl px-4 pb-24 lg:pb-10">
         <section aria-labelledby="hero-title" className="pb-2 pt-7 lg:pt-10">
           <h1 id="hero-title" className="text-3xl font-extrabold leading-tight sm:text-4xl lg:text-5xl">
             Is this “police” call a scam?
@@ -33,6 +34,7 @@ export default function Home() {
           <p className="mt-3 max-w-3xl text-lg sm:text-xl">
             Someone says you are under <strong>“digital arrest”</strong>? Check here in 10 seconds. Free, private, no sign-up.
           </p>
+          <InstallApp />
         </section>
 
         <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
@@ -68,7 +70,15 @@ export default function Home() {
         </section>
       </main>
 
-      <footer className="border-t border-line py-6 text-sm text-muted">
+      {/* Always-visible emergency button on phones, so help is one tap away while scrolling. */}
+      <a
+        href="tel:1930"
+        className="fixed inset-x-0 bottom-0 z-40 flex min-h-14 items-center justify-center bg-danger px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 text-lg font-bold text-white shadow-lg lg:hidden"
+      >
+        📞 Call 1930 – Cyber Crime Helpline
+      </a>
+
+      <footer className="border-t border-line py-6 pb-24 text-sm text-muted lg:pb-6">
         <div className="mx-auto max-w-6xl space-y-1 px-4">
           <p>
             CallCheck gives safety guidance, not legal advice. In an emergency, call{' '}

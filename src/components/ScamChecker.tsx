@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useSpeechRecognition } from '@/hooks/useSpeechRecognition';
-import type { AnalysisResult } from '@/lib/analyze';
+import { analyze, type AnalysisResult } from '@/lib/analyze';
 import { EXAMPLES } from '@/lib/examples';
+import { sharedTextFromSearch } from '@/lib/share';
 import { ResultCard } from './ResultCard';
 
 const MAX_LENGTH = 4000;
@@ -20,6 +21,7 @@ export function ScamChecker({ questions }: { questions: Question[] }) {
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [text, setText] = useState('');
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
+  const [sharedNotice, setSharedNotice] = useState(false);
   const textAreaRef = useRef<HTMLTextAreaElement>(null);
   const resultRef = useRef<HTMLElement>(null);
   const ids = { text: useId(), help: useId(), error: useId() };
@@ -28,6 +30,27 @@ export function ScamChecker({ questions }: { questions: Question[] }) {
     setText((current) => `${current} ${spoken}`.trim().slice(0, MAX_LENGTH));
   }, []);
   const voice = useSpeechRecognition(appendSpeech);
+
+  // Text shared into the installed app from WhatsApp/SMS (manifest share_target),
+  // or the "Call 1930" home-screen shortcut.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('action') === 'call1930') {
+      window.location.href = 'tel:1930';
+      return;
+    }
+    const shared = sharedTextFromSearch(window.location.search, MAX_LENGTH);
+    if (shared) {
+      // Reading the URL must run after hydration.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setText(shared);
+      setSharedNotice(true);
+      // Drop the shared text from the address bar and history.
+      window.history.replaceState(null, '', window.location.pathname);
+      textAreaRef.current?.scrollIntoView({ block: 'center' });
+      textAreaRef.current?.focus({ preventScroll: true });
+    }
+  }, []);
 
   useEffect(() => {
     if (status.kind === 'done') {
@@ -54,13 +77,21 @@ export function ScamChecker({ questions }: { questions: Question[] }) {
       return;
     }
     setStatus({ kind: 'loading' });
+    const input = { text: trimmed, checklist: [...checked] };
+    // No internet, or the server is busy/down: run the safety rules on the phone,
+    // so a scared user always gets an answer.
+    const checkOnDevice = async () => setStatus({ kind: 'done', result: await analyze(input, null) });
     try {
       const response = await fetch('/api/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: trimmed, checklist: [...checked] }),
+        body: JSON.stringify(input),
       });
       const data: unknown = await response.json().catch(() => ({}));
+      if (response.status === 429 || response.status >= 500) {
+        await checkOnDevice();
+        return;
+      }
       if (!response.ok) {
         const message = (data as { error?: string }).error ?? 'Something went wrong. Please try again.';
         setStatus({ kind: 'error', message });
@@ -68,7 +99,7 @@ export function ScamChecker({ questions }: { questions: Question[] }) {
       }
       setStatus({ kind: 'done', result: data as AnalysisResult });
     } catch {
-      setStatus({ kind: 'error', message: 'Could not reach CallCheck. Check your internet. If you are on a suspicious call, hang up and call 1930.' });
+      await checkOnDevice();
     }
   }
 
@@ -76,6 +107,7 @@ export function ScamChecker({ questions }: { questions: Question[] }) {
     window.speechSynthesis?.cancel();
     setChecked(new Set());
     setText('');
+    setSharedNotice(false);
     setStatus({ kind: 'idle' });
     textAreaRef.current?.focus();
   }
@@ -137,6 +169,11 @@ export function ScamChecker({ questions }: { questions: Question[] }) {
             placeholder="Example: A man from Mumbai Police said a parcel in my name has drugs, I am under digital arrest and must stay on a Skype video call…"
             className="w-full resize-y rounded-xl border-2 border-line bg-surface p-3 text-ink placeholder:text-muted/80 focus:border-focus"
           />
+          {sharedNotice && (
+            <p role="status" className="mt-2 rounded-lg bg-warn-soft px-3 py-2 font-semibold text-warn">
+              We added the message you shared. Tick anything else that happened, then tap “Check now”.
+            </p>
+          )}
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
             <p id={ids.help} className="text-sm text-muted">
               {text.length}/{MAX_LENGTH} characters. Never type your OTP, PIN or bank password.

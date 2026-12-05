@@ -9,7 +9,9 @@ export const metadata: Metadata = {
   description:
     "Got a call from 'police' or 'CBI' saying you are under digital arrest? Check in 10 seconds if it is a scam, and learn exactly what to do now.",
   applicationName: 'CallCheck',
-  icons: { icon: '/icon.svg' },
+  icons: { icon: '/icon.svg', apple: '/apple-touch-icon.png' },
+  appleWebApp: { capable: true, title: 'CallCheck', statusBarStyle: 'default' },
+  formatDetection: { telephone: false },
 };
 
 export const viewport: Viewport = {

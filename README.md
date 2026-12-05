@@ -74,6 +74,15 @@ Victims are scared and rushed, and many are not tech-savvy. They need **one clea
 - **Responsive.** One column on phones. Two columns on desktop with a sticky emergency panel.
 - **Light and dark mode** that follows the device setting.
 
+### Built as a phone app (PWA)
+
+Most people at risk use a smartphone and are not tech-savvy, so CallCheck installs like a normal app. There is no app store and no sign-up.
+
+- **Add to home screen** in one tap. The app opens full screen from its own icon. On Android, long-pressing the icon shows a **Call 1930** shortcut.
+- **Share straight into CallCheck.** In WhatsApp or SMS, tap **Share** on a suspicious message and choose CallCheck. The message is filled in automatically, so the user has nothing to copy or paste (`share_target` in `src/app/manifest.ts`).
+- **Works with no internet.** A service worker (`public/sw.js`) keeps the app opening offline. If the network or server fails, the rule engine runs **on the phone** and still gives a verdict and safe next steps.
+- **Call 1930 button fixed at the bottom of the screen** on phones, always one tap away.
+
 ## Tech stack
 
 | Layer | Choice |
