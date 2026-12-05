@@ -39,13 +39,11 @@ export function TextSizeToggle() {
       type="button"
       onClick={toggle}
       aria-pressed={large}
-      aria-label="Bigger text"
-      className="inline-flex min-h-12 items-center gap-2 whitespace-nowrap rounded-xl border-2 border-line px-4 font-bold hover:border-muted"
+      className="inline-flex min-h-12 items-center gap-2 whitespace-nowrap rounded-xl border-2 border-ink px-3 font-bold hover:border-muted sm:px-4"
     >
-      <span aria-hidden="true">A+</span>
-      <span aria-hidden="true" className="hidden sm:inline">
-        Bigger text
-      </span>
+      {/* Spelled out on every screen size: "A+" alone means nothing to many older users. */}
+      <span aria-hidden="true">{large ? 'A−' : 'A+'}</span>
+      <span>Bigger text</span>
     </button>
   );
 }

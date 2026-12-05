@@ -35,7 +35,7 @@ export interface AnalysisResult {
   whatToDoNow: readonly string[];
   redFlags: DisplayFlag[];
   helplines: typeof HELPLINES;
-  source: 'gemini+rules' | 'rules';
+  source: 'gemini+rules' | 'groq+rules' | 'rules';
 }
 
 /** Raw, unvalidated output from the AI model. */
@@ -122,9 +122,12 @@ export async function analyze(
   const confirmedFlags = RED_FLAGS.filter((flag) => input.checklist.includes(flag.id)).map((flag) => flag.label);
 
   let ai: AiResult | null = null;
+  let provider: 'gemini' | 'groq' = 'gemini';
   if (aiAnalyzer) {
     try {
-      ai = sanitizeAiResult(await aiAnalyzer({ text: input.text, confirmedFlags }));
+      const raw = await aiAnalyzer({ text: input.text, confirmedFlags });
+      ai = sanitizeAiResult(raw);
+      if (raw?.provider === 'groq') provider = 'groq';
       if (!ai) log('AI returned an unusable result; using rules only.');
     } catch (error) {
       log(`AI analysis failed; using rules only: ${error instanceof Error ? error.message : String(error)}`);
@@ -145,6 +148,6 @@ export async function analyze(
     whatToDoNow: aiText && aiText.whatToDoNow.length >= 2 ? aiText.whatToDoNow : fallback.whatToDoNow,
     redFlags: mergeFlags(rules.flags, ai?.redFlags ?? []),
     helplines: HELPLINES,
-    source: ai ? 'gemini+rules' : 'rules',
+    source: ai ? `${provider}+rules` : 'rules',
   };
 }

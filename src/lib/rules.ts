@@ -40,7 +40,7 @@ export const RED_FLAGS: readonly RedFlagRule[] = Object.freeze([
     label: 'They say you are under "digital arrest"',
     why: 'There is no such thing as "digital arrest" in Indian law. No police officer can arrest you over a phone or video call.',
     weight: 50,
-    question: 'Did they say you are under "digital arrest" or "house arrest" on the call?',
+    question: 'Did they say you are under "digital arrest" or "house arrest"?',
     patterns: [/digital(ly)?[\s-]*arrest/, /house[\s-]*arrest/, /online[\s-]*arrest/, /virtual(ly)?[\s-]*arrest/, /under arrest/],
   },
   {
@@ -48,7 +48,7 @@ export const RED_FLAGS: readonly RedFlagRule[] = Object.freeze([
     label: 'They are asking you to send money',
     why: 'Police, CBI, courts and the RBI never ask you to transfer money to "verify" your account or to "clear your name".',
     weight: 40,
-    question: 'Did they ask you to transfer money, pay a fine, or move money to a "safe" or "verification" account?',
+    question: 'Did they ask you to send money or pay a fine?',
     patterns: [
       /transfer/, /\bpay(ment)?\b/, /deposit/, /\bfine\b/, /penalty/, /\bbail\b/,
       /safe (bank )?account/, /verification (account|amount|purpose)/, /rbi (account|verification)/,
@@ -61,7 +61,7 @@ export const RED_FLAGS: readonly RedFlagRule[] = Object.freeze([
     label: 'Caller claims to be police, CBI or another agency',
     why: 'Scammers pretend to be officers from the police, CBI, ED, customs, NCB, TRAI or RBI to scare you. Real agencies send written notices; they do not interrogate you on video calls.',
     weight: 20,
-    question: 'Did the caller say they are from the police, CBI, ED, customs, narcotics, TRAI, RBI or a court?',
+    question: 'Did the caller say they are police, CBI, a court, or another government office?',
     patterns: [
       /\bpolice\b/, /\bcbi\b/, /\bed\b/, /enforcement directorate/, /\bcustoms\b/, /narcotics/, /\bncb\b/,
       /\btrai\b/, /\brbi\b/, /reserve bank/, /income tax/, /cyber (cell|crime|police)/, /crime branch/,
@@ -74,7 +74,7 @@ export const RED_FLAGS: readonly RedFlagRule[] = Object.freeze([
     label: 'They want you to stay on the call or keep your camera on',
     why: 'Keeping you on a video call for hours is how scammers stop you from thinking, checking, or asking anyone for help.',
     weight: 25,
-    question: 'Did they tell you to stay on the video call, keep the camera on, or not leave the room?',
+    question: 'Did they tell you to stay on the video call and not leave?',
     patterns: [
       /(stay|remain|be) on (the )?(video )?call/, /keep (your |the )?(camera|video) on/,
       /(do not|don't|dont|never) (disconnect|cut|hang up|end the call|leave)/, /\bskype\b/,
@@ -86,7 +86,7 @@ export const RED_FLAGS: readonly RedFlagRule[] = Object.freeze([
     label: 'They told you to keep it a secret',
     why: 'Scammers isolate you from family and friends, because one phone call to someone you trust ends the scam.',
     weight: 25,
-    question: 'Did they tell you not to tell your family, friends or bank about this call?',
+    question: 'Did they tell you not to tell your family or your bank?',
     patterns: [
       /(don't|do not|dont|never|must not|mustn't|should not|shouldn't|cannot|can't|not to) (tell|inform|share|discuss|speak)/,
       /keep (it |this )?(a )?secret/,
@@ -99,7 +99,7 @@ export const RED_FLAGS: readonly RedFlagRule[] = Object.freeze([
     label: 'They accuse you of a serious crime',
     why: 'A sudden accusation of money laundering, drugs or terror funding is designed to panic you. Real cases come with written notices, not phone calls.',
     weight: 20,
-    question: 'Did they say your name, Aadhaar, SIM or bank account is linked to a crime like money laundering or drugs?',
+    question: 'Did they say your name, Aadhaar or bank account is linked to a crime?',
     patterns: [
       /money[\s-]*laundering/, /\bpmla\b/, /drugs?\b/, /\bmdma\b/, /narcotic/, /terror/, /hawala/,
       /arrest warrant/, /\bwarrant\b/, /\bfir\b/, /case (is |has been )?(registered|filed)/,
@@ -112,7 +112,7 @@ export const RED_FLAGS: readonly RedFlagRule[] = Object.freeze([
     label: 'A story about an illegal parcel or courier',
     why: 'The "your parcel has drugs or fake passports" story is the most common way digital arrest scams begin.',
     weight: 15,
-    question: 'Did the call start with a parcel or courier (FedEx, DHL, etc.) carrying drugs, passports or illegal items?',
+    question: 'Did they talk about a parcel or courier with drugs or illegal things in it?',
     patterns: [/\bparcel\b/, /\bcourier\b/, /\bfedex\b/, /\bdhl\b/, /\bpackage\b/, /\bshipment\b/, /fake passports?/],
   },
   {
@@ -120,7 +120,7 @@ export const RED_FLAGS: readonly RedFlagRule[] = Object.freeze([
     label: 'They want your OTP, Aadhaar, bank details or screen access',
     why: 'No officer or bank ever needs your OTP, PIN, CVV or remote access to your phone. Sharing them lets scammers empty your account.',
     weight: 30,
-    question: 'Did they ask for an OTP, PIN, Aadhaar, bank details, or to install an app like AnyDesk or TeamViewer?',
+    question: 'Did they ask for an OTP, PIN, bank details, or to install an app?',
     patterns: [
       /\botp\b/, /\bpin\b/, /\bcvv\b/, /bank (details|account number|statement)/, /aadhaar (number|card|details)/,
       /\bpassword\b/, /anydesk/, /teamviewer/, /screen ?shar/, /(download|install) (an |the |this )?app/, /net ?banking/,
@@ -131,7 +131,7 @@ export const RED_FLAGS: readonly RedFlagRule[] = Object.freeze([
     label: 'They are rushing you with a deadline',
     why: 'Deadlines like "within 2 hours" are meant to stop you from thinking clearly or checking with anyone.',
     weight: 10,
-    question: 'Are they rushing you, saying you must act within minutes or hours?',
+    question: 'Are they rushing you to act fast?',
     patterns: [
       /immediately/, /right now/, /\burgent/, /within (\d+|one|two|few) (minutes?|hours?)/,
       /\bnow or\b/, /last (chance|warning)/, /\btoday itself\b/, /before (the )?(end of|evening|tonight)/,
@@ -142,7 +142,7 @@ export const RED_FLAGS: readonly RedFlagRule[] = Object.freeze([
     label: 'They sent "official" documents, uniforms or ID cards',
     why: 'Fake arrest warrants, court orders and ID cards are easy to make. Showing a uniform or a police-station background on video proves nothing.',
     weight: 15,
-    question: 'Did they send you an arrest warrant, court order or ID card on WhatsApp, or show a uniform or police station on video?',
+    question: 'Did they show a police uniform, ID card, or an arrest or court paper?',
     patterns: [
       /(arrest|court|official|supreme court) (warrant|order|letter|notice)/, /\bid card\b/, /\buniform\b/,
       /police station (background|setup)/, /(sent|send|shared) (on|via|through) whatsapp/, /\bstamp\b/, /\bseal\b/,

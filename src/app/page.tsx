@@ -32,21 +32,28 @@ export default function Home() {
             Is this “police” call a scam?
           </h1>
           <p className="mt-3 max-w-3xl text-lg sm:text-xl">
-            Someone says you are under <strong>“digital arrest”</strong>? Check here in 10 seconds. Free, private, no sign-up.
+            Someone says you are under <strong>“digital arrest”</strong>? <strong>Hang up first.</strong> Then check here in 10
+            seconds. Free, private, no sign-up.
           </p>
           <InstallApp />
         </section>
 
         <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
           <aside aria-label="Emergency help and key facts" className="space-y-6 lg:sticky lg:top-6 lg:order-2">
-            <section aria-labelledby="alert-title" className="rounded-2xl border-2 border-danger bg-danger-soft p-5">
-              <h2 id="alert-title" className="text-xl font-bold text-danger">
-                On the call right now?
+            <section aria-labelledby="alert-title" className="rounded-2xl border-4 border-danger bg-danger-soft p-5">
+              <p className="text-lg font-bold text-danger">On a “police” call right now?</p>
+              <h2 id="alert-title" className="mt-1 text-4xl font-extrabold leading-tight text-danger">
+                Hang up now.
               </h2>
-              <p className="mt-2">
-                <strong>Real police never arrest anyone on a phone or video call.</strong> You are allowed to hang up. You will
-                not get in trouble.
+              <p className="mt-3 text-lg">
+                <strong>You are not under arrest.</strong> Real police never arrest anyone on a phone or video call. You are
+                allowed to hang up. You will not get in trouble.
               </p>
+              <p className="mt-4 font-bold">After you hang up:</p>
+              <ol className="mt-1 list-decimal space-y-1 pl-6">
+                <li>Call a family member and tell them.</li>
+                <li>If you sent money or an OTP, call 1930 at once.</li>
+              </ol>
               <a
                 href="tel:1930"
                 className="mt-4 flex min-h-12 items-center justify-center rounded-xl bg-danger px-4 text-center font-bold text-white"

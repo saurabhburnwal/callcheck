@@ -117,11 +117,21 @@ Most people at risk use a smartphone and are not tech-savvy, so CallCheck instal
 
 ```bash
 npm install
-cp .env.example .env.local      # add your GEMINI_API_KEY (from https://aistudio.google.com/apikey)
+cp .env.example .env.local      # add GEMINI_API_KEYS (and optionally GROQ_API_KEY)
 npm run dev                     # http://localhost:3000
 ```
 
 Without a key, the app still works using the rule engine only.
+
+### AI failover (never stuck on a rate limit)
+
+`src/lib/gemini.ts` builds a provider chain from environment variables:
+
+1. **Gemini**: one or more keys in `GEMINI_API_KEYS` (comma-separated). Requests rotate across keys. SDK retries are turned off, so a `429` moves to the next key at once, and that key rests for 60 seconds.
+2. **Groq** (`GROQ_API_KEY`, OpenAI-compatible JSON mode) is used only when every Gemini key fails.
+3. **Rule engine**: if every AI provider fails, or after a 14-second total budget, the rules answer. The user always gets a verdict.
+
+The result shows which engine answered.
 
 ```bash
 npm test          # Vitest
@@ -133,14 +143,15 @@ npm run build     # production build
 ## Deploy to Google Cloud Run
 
 ```bash
-# One-time: store the key in Secret Manager
-printf '%s' "YOUR_KEY" | gcloud secrets create gemini-api-key --data-file=-
+# One-time: store the keys in Secret Manager
+printf '%s' "KEY1,KEY2" | gcloud secrets create gemini-api-keys --data-file=-
+printf '%s' "GROQ_KEY"  | gcloud secrets create groq-api-key --data-file=-
 
-gcloud run deploy callcheck --source . --region asia-south1 \
-  --allow-unauthenticated --set-secrets GEMINI_API_KEY=gemini-api-key:latest
+gcloud run deploy callcheck --source . --region asia-south1 --allow-unauthenticated \
+  --set-secrets GEMINI_API_KEYS=gemini-api-keys:latest,GROQ_API_KEY=groq-api-key:latest
 ```
 
-The live service reads the key from **Secret Manager**, so it never appears in code or service config.
+The live service reads the keys from **Secret Manager**, so it never appears in code or service config.
 
 ## Project structure
 

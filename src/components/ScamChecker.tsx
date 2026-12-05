@@ -1,13 +1,18 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useSpeechRecognition } from '@/hooks/useSpeechRecognition';
 import { analyze, type AnalysisResult } from '@/lib/analyze';
 import { EXAMPLES } from '@/lib/examples';
+import { detectRedFlags, type Verdict } from '@/lib/rules';
 import { sharedTextFromSearch } from '@/lib/share';
 import { ResultCard } from './ResultCard';
 
 const MAX_LENGTH = 4000;
+/** A scared user should not wait long: after this, answer with the safety rules on the phone. */
+const SERVER_WAIT_MS = 6000;
+
+type Example = (typeof EXAMPLES)[number];
 
 interface Question {
   id: string;
@@ -22,6 +27,7 @@ export function ScamChecker({ questions }: { questions: Question[] }) {
   const [text, setText] = useState('');
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
   const [sharedNotice, setSharedNotice] = useState(false);
+  const [pendingExample, setPendingExample] = useState<Example | null>(null);
   const textAreaRef = useRef<HTMLTextAreaElement>(null);
   const resultRef = useRef<HTMLElement>(null);
   const ids = { text: useId(), help: useId(), error: useId() };
@@ -60,6 +66,25 @@ export function ScamChecker({ questions }: { questions: Question[] }) {
     }
   }, [status]);
 
+  // Instant answer from the safety rules while the user ticks boxes or types: no server, no waiting.
+  const instantVerdict = useMemo<Verdict | null>(
+    () => (checked.size > 0 || text.trim() ? detectRedFlags(text, [...checked]).verdict : null),
+    [checked, text],
+  );
+
+  function applyExample(example: Example) {
+    setText(example.text);
+    setPendingExample(null);
+    textAreaRef.current?.focus();
+  }
+
+  function pickExample(example: Example) {
+    const ownText = text.trim() && !EXAMPLES.some((known) => known.text === text);
+    // Never silently wipe what the user typed or said about their own call.
+    if (ownText) setPendingExample(example);
+    else applyExample(example);
+  }
+
   function toggle(id: string) {
     setChecked((current) => {
       const next = new Set(current);
@@ -86,6 +111,7 @@ export function ScamChecker({ questions }: { questions: Question[] }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(input),
+        signal: AbortSignal.timeout(SERVER_WAIT_MS),
       });
       const data: unknown = await response.json().catch(() => ({}));
       if (response.status === 429 || response.status >= 500) {
@@ -108,6 +134,7 @@ export function ScamChecker({ questions }: { questions: Question[] }) {
     setChecked(new Set());
     setText('');
     setSharedNotice(false);
+    setPendingExample(null);
     setStatus({ kind: 'idle' });
     textAreaRef.current?.focus();
   }
@@ -129,6 +156,7 @@ export function ScamChecker({ questions }: { questions: Question[] }) {
           <legend className="mb-3 flex items-center gap-2 text-lg font-bold">
             <StepBadge n={1} /> Tick everything that happened
           </legend>
+          <p className="-mt-1 mb-3 text-muted">Not sure about one? Leave it empty.</p>
           <div className="grid gap-2 md:grid-cols-2">
             {questions.map(({ id, question }) => {
               const isChecked = checked.has(id);
@@ -154,10 +182,47 @@ export function ScamChecker({ questions }: { questions: Question[] }) {
           </div>
         </fieldset>
 
+        {instantVerdict && instantVerdict !== 'LOW_RISK' && status.kind !== 'done' && (
+          <InstantVerdict verdict={instantVerdict} loading={loading} />
+        )}
+
         <div className="mt-6">
           <label htmlFor={ids.text} className="mb-2 flex flex-wrap items-center gap-2 text-lg font-bold">
             <StepBadge n={2} /> What did the caller say or send? <span className="font-normal text-muted">(optional)</span>
           </label>
+
+          {/* Voice first: many users find speaking much easier than typing. */}
+          {voice.supported && (
+            <button
+              type="button"
+              onClick={voice.toggle}
+              aria-pressed={voice.listening}
+              className={`mb-3 inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-xl border-2 px-4 text-lg font-bold sm:w-auto ${
+                voice.listening ? 'border-danger bg-danger-soft text-danger' : 'border-ink bg-surface'
+              }`}
+            >
+              <span aria-hidden="true">{voice.listening ? '⏹' : '🎤'}</span>
+              {voice.listening ? 'Stop listening' : 'Speak instead of typing'}
+            </button>
+          )}
+          {voice.listening && (
+            <p role="status" className="mb-3 rounded-lg bg-danger-soft px-3 py-2 font-semibold text-danger">
+              Listening… Say what the caller told you.
+              {voice.interim && <span className="mt-1 block font-normal italic text-ink">“{voice.interim}”</span>}
+            </p>
+          )}
+          {voice.error && (
+            <p role="alert" className="mb-3 rounded-lg bg-warn-soft px-3 py-2 font-semibold text-warn">
+              {voice.error}
+            </p>
+          )}
+          {voice.ready && !voice.supported && (
+            <p className="mb-3 text-muted">
+              Voice typing does not work in this browser. You can tap the <span aria-hidden="true">🎤</span> microphone on
+              your phone keyboard instead.
+            </p>
+          )}
+
           <textarea
             id={ids.text}
             ref={textAreaRef}
@@ -166,48 +231,60 @@ export function ScamChecker({ questions }: { questions: Question[] }) {
             maxLength={MAX_LENGTH}
             rows={5}
             aria-describedby={ids.help}
-            placeholder="Example: A man from Mumbai Police said a parcel in my name has drugs, I am under digital arrest and must stay on a Skype video call…"
-            className="w-full resize-y rounded-xl border-2 border-line bg-surface p-3 text-ink placeholder:text-muted/80 focus:border-focus"
+            placeholder="Type here what the caller said…"
+            className="w-full resize-y rounded-xl border-2 border-line bg-surface p-3 text-ink placeholder:text-muted focus:border-focus"
           />
           {sharedNotice && (
             <p role="status" className="mt-2 rounded-lg bg-warn-soft px-3 py-2 font-semibold text-warn">
               We added the message you shared. Tick anything else that happened, then tap “Check now”.
             </p>
           )}
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-            <p id={ids.help} className="text-sm text-muted">
-              {text.length}/{MAX_LENGTH} characters. Never type your OTP, PIN or bank password.
-            </p>
-            {voice.supported && (
-              <button
-                type="button"
-                onClick={voice.toggle}
-                aria-pressed={voice.listening}
-                className={`inline-flex min-h-12 items-center gap-2 rounded-xl border-2 px-4 font-bold ${
-                  voice.listening ? 'border-danger text-danger' : 'border-line'
-                }`}
-              >
-                <span aria-hidden="true">🎤</span>
-                {voice.listening ? 'Stop listening' : 'Speak instead'}
-              </button>
+          <p id={ids.help} className="mt-2 font-semibold">
+            Never type your OTP, PIN or bank password here.
+            {/* Only show the limit when it starts to matter. */}
+            {text.length > MAX_LENGTH - 500 && (
+              <span className="ml-1 font-normal text-muted">
+                ({MAX_LENGTH - text.length} letters left)
+              </span>
             )}
-          </div>
-          <div className="mt-3 flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Try an example">
-            <span className="text-muted">Try an example:</span>
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="See a sample call">
+            <span className="text-muted">Not sure what to write? See a sample call:</span>
             {EXAMPLES.map((example) => (
               <button
                 key={example.id}
                 type="button"
-                onClick={() => {
-                  setText(example.text);
-                  textAreaRef.current?.focus();
-                }}
+                onClick={() => pickExample(example)}
                 className="min-h-10 rounded-full border border-line bg-surface-soft px-3 hover:border-muted"
               >
                 {example.label}
               </button>
             ))}
           </div>
+          {pendingExample && (
+            <div role="alert" className="mt-3 rounded-xl border-2 border-warn bg-warn-soft p-3">
+              <p className="font-bold text-warn">This will remove what you wrote about your call. Replace it with the sample?</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingExample(null);
+                    textAreaRef.current?.focus();
+                  }}
+                  className="min-h-12 rounded-xl border-2 border-ink bg-surface px-4 font-bold"
+                >
+                  No, keep what I wrote
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyExample(pendingExample)}
+                  className="min-h-12 rounded-xl border-2 border-line bg-surface px-4 font-bold"
+                >
+                  Yes, show the sample
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {status.kind === 'error' && (
@@ -224,12 +301,60 @@ export function ScamChecker({ questions }: { questions: Question[] }) {
         >
           {loading ? 'Checking…' : 'Check now'}
         </button>
+        {loading && (
+          <p role="status" className="mt-3 text-center text-lg font-semibold">
+            This takes a few seconds. Please wait. If you are still on the call, hang up now.
+          </p>
+        )}
       </form>
 
       <div aria-live="polite">
         {status.kind === 'done' && <ResultCard ref={resultRef} result={status.result} onReset={reset} />}
       </div>
     </>
+  );
+}
+
+/** Shown as soon as the ticked boxes or typed words point to a scam, before any server call. */
+function InstantVerdict({ verdict, loading }: { verdict: Exclude<Verdict, 'LOW_RISK'>; loading: boolean }) {
+  const scam = verdict === 'SCAM';
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      // Sticky so it stays on screen while the user is still ticking the boxes above it.
+      // On phones it sits just above the fixed "Call 1930" bar, so it stays compact there.
+      className={`sticky bottom-[4.75rem] z-30 mt-5 rounded-2xl border-4 p-4 shadow-xl sm:p-5 lg:bottom-4 ${
+        scam ? 'border-danger bg-danger-soft' : 'border-warn bg-warn-soft'
+      }`}
+    >
+      <p className={`text-xl font-extrabold sm:text-2xl ${scam ? 'text-danger' : 'text-warn'}`}>
+        <span aria-hidden="true">{scam ? '⛔ ' : '⚠️ '}</span>
+        {scam ? 'This is a SCAM. Hang up now.' : 'Warning signs found. Do not send money.'}
+      </p>
+      <p className="mt-2 hidden text-lg font-semibold sm:block">
+        {scam
+          ? 'You are not under arrest. Real police never arrest anyone or ask for money on a call.'
+          : 'Do not share any OTP, PIN or bank details. Hang up and check with family first.'}
+      </p>
+      <div className="mt-3 grid gap-3 sm:mt-4 lg:grid-cols-2">
+        <button
+          type="submit"
+          disabled={loading}
+          aria-busy={loading}
+          className="min-h-14 rounded-xl bg-primary px-4 text-lg font-bold text-on-primary hover:opacity-90 disabled:cursor-progress disabled:opacity-60"
+        >
+          {loading ? 'Checking…' : 'Show me what to say and do'}
+        </button>
+        {/* Phones already have the fixed "Call 1930" bar at the bottom. */}
+        <a
+          href="tel:1930"
+          className="hidden min-h-14 items-center justify-center rounded-xl border-2 border-danger bg-danger px-4 text-center text-lg font-bold text-white lg:inline-flex"
+        >
+          Call 1930 after you hang up
+        </a>
+      </div>
+    </div>
   );
 }
 

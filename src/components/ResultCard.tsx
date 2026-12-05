@@ -1,11 +1,13 @@
 'use client';
 
 import { useEffect, useState, type Ref } from 'react';
+import { hindiReadout } from '@/lib/advice-hi';
+import { FamilyContact } from './FamilyContact';
 import type { AnalysisResult } from '@/lib/analyze';
 import type { Verdict } from '@/lib/rules';
 
 const VERDICT_UI: Record<Verdict, { icon: string; title: string; risk: string; box: string; border: string; bar: string }> = {
-  SCAM: { icon: '⛔', title: 'This is a SCAM', risk: 'Very high risk', box: 'bg-danger-soft text-danger', border: 'border-danger', bar: 'bg-danger' },
+  SCAM: { icon: '⛔', title: 'This is a SCAM. Hang up now.', risk: 'Very high risk', box: 'bg-danger-soft text-danger', border: 'border-danger', bar: 'bg-danger' },
   SUSPICIOUS: {
     icon: '⚠️',
     title: 'Be careful: this looks suspicious',
@@ -14,7 +16,8 @@ const VERDICT_UI: Record<Verdict, { icon: string; title: string; risk: string; b
     border: 'border-warn',
     bar: 'bg-warn',
   },
-  LOW_RISK: { icon: '✅', title: 'No clear scam signs found', risk: 'Low risk', box: 'bg-ok-soft text-ok', border: 'border-ok', bar: 'bg-ok' },
+  // Not a green tick: "low risk" must never read as "safe".
+  LOW_RISK: { icon: 'ℹ️', title: 'No clear scam signs. Stay careful.', risk: 'Low risk', box: 'bg-ok-soft text-ok', border: 'border-ok', bar: 'bg-ok' },
 };
 
 const buttonBase = 'inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border-2 px-4 py-2 text-center font-bold';
@@ -22,26 +25,51 @@ const buttonBase = 'inline-flex min-h-12 items-center justify-center gap-2 round
 export function ResultCard({ result, onReset, ref }: { result: AnalysisResult; onReset: () => void; ref?: Ref<HTMLElement> }) {
   const ui = VERDICT_UI[result.verdict];
   const [canSpeak, setCanSpeak] = useState(false);
+  const [hindiVoice, setHindiVoice] = useState<SpeechSynthesisVoice | null>(null);
+  const [speaking, setSpeaking] = useState(false);
 
   useEffect(() => {
+    if (!('speechSynthesis' in window)) return;
+    const synth = window.speechSynthesis;
+    // Voices load late on some phones, so look again when the list changes.
+    const findHindi = () => setHindiVoice(synth.getVoices().find((voice) => voice.lang.toLowerCase().startsWith('hi')) ?? null);
     // Feature detection must run after hydration.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setCanSpeak('speechSynthesis' in window);
-    return () => window.speechSynthesis?.cancel();
+    setCanSpeak(true);
+    findHindi();
+    synth.addEventListener('voiceschanged', findHindi);
+    return () => {
+      synth.removeEventListener('voiceschanged', findHindi);
+      synth.cancel();
+    };
   }, []);
+
+  function speak(message: string, lang: string, voice: SpeechSynthesisVoice | null = null) {
+    const synth = window.speechSynthesis;
+    synth.cancel();
+    const utterance = new SpeechSynthesisUtterance(message);
+    utterance.lang = lang;
+    if (voice) utterance.voice = voice;
+    utterance.rate = 0.9;
+    utterance.onend = () => setSpeaking(false);
+    utterance.onerror = () => setSpeaking(false);
+    setSpeaking(true);
+    synth.speak(utterance);
+  }
 
   function readAloud() {
     const message = [
-      `${ui.title}.`,
+      `${ui.title}`,
       result.summary,
       `Say this: ${result.whatToSay}`,
       `What to do now: ${result.whatToDoNow.join('. ')}`,
     ].join(' ');
+    speak(message, 'en-IN');
+  }
+
+  function stopReading() {
     window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(message);
-    utterance.lang = 'en-IN';
-    utterance.rate = 0.9;
-    window.speechSynthesis.speak(utterance);
+    setSpeaking(false);
   }
 
   const shareText =
@@ -75,24 +103,73 @@ export function ResultCard({ result, onReset, ref }: { result: AnalysisResult; o
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={result.riskScore}
-        aria-valuetext={`${ui.risk}, ${result.riskScore} out of 100`}
+        aria-valuetext={ui.risk}
       >
         <div className={`h-full transition-[width] duration-700 ${ui.bar}`} style={{ width: `${result.riskScore}%` }} />
       </div>
-      <p className="mt-1 text-sm text-muted">
-        {ui.risk} ({result.riskScore} out of 100)
-      </p>
+      <p className="mt-1 font-semibold">{ui.risk}</p>
 
       <p className="mt-4 text-lg font-semibold">{result.summary}</p>
+
+      {result.verdict === 'LOW_RISK' && (
+        <p className="mt-4 rounded-xl border-2 border-warn bg-warn-soft p-4 text-lg font-bold text-warn">
+          If the caller asks for money or an OTP, or says you will be arrested, it IS a scam. Hang up and call 1930.
+        </p>
+      )}
+
+      {/* The most important actions come first, so nobody has to scroll to find them. */}
+      <div className="mt-5 grid gap-3 sm:grid-cols-2">
+        <a href="tel:1930" className={`${buttonBase} min-h-14 border-danger bg-danger text-lg text-white`}>
+          <span aria-hidden="true">📞</span> Call 1930
+        </a>
+        <FamilyContact message={shareText} />
+      </div>
+
+      {result.verdict !== 'LOW_RISK' && (
+        <div className="mt-5 rounded-xl border-4 border-danger p-4">
+          <h3 className="text-xl font-extrabold text-danger">Already sent money or shared an OTP?</h3>
+          <p className="mt-1 font-semibold">Act now. The first few hours matter most to stop the money.</p>
+          <ol className="mt-2 list-decimal space-y-1 pl-6">
+            <li>
+              <strong>Call 1930 right away</strong> and tell them the amount, the time, and the account or UPI ID you paid.
+            </li>
+            <li>
+              <strong>Call your bank</strong> on the number printed on your card. Ask them to block your account and cards.
+            </li>
+            <li>
+              <strong>Report it</strong> at cybercrime.gov.in. Keep the payment receipt or transaction ID.
+            </li>
+          </ol>
+        </div>
+      )}
 
       <div className="mt-5 grid gap-5 lg:grid-cols-2">
         <div className="rounded-xl bg-surface-soft p-4">
           <h3 className="text-lg font-bold">Say this, then hang up</h3>
           <p className="mt-2 text-xl font-bold italic">“{result.whatToSay}”</p>
           {canSpeak && (
-            <button type="button" onClick={readAloud} className={`${buttonBase} mt-3 border-line`}>
-              <span aria-hidden="true">🔊</span> Read my result aloud
-            </button>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {speaking ? (
+                <button type="button" onClick={stopReading} className={`${buttonBase} border-ink`}>
+                  <span aria-hidden="true">⏹</span> Stop reading
+                </button>
+              ) : (
+                <>
+                  <button type="button" onClick={readAloud} className={`${buttonBase} border-line`}>
+                    <span aria-hidden="true">🔊</span> Read aloud in English
+                  </button>
+                  {hindiVoice && (
+                    <button
+                      type="button"
+                      onClick={() => speak(hindiReadout(result.verdict), 'hi-IN', hindiVoice)}
+                      className={`${buttonBase} border-line`}
+                    >
+                      <span aria-hidden="true">🔊</span> Read aloud in Hindi
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
           )}
         </div>
 
@@ -121,20 +198,9 @@ export function ResultCard({ result, onReset, ref }: { result: AnalysisResult; o
         </>
       )}
 
-      <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <a href="tel:1930" className={`${buttonBase} border-danger bg-danger text-white`}>
-          Call 1930
-        </a>
+      <div className="mt-6 grid gap-3 sm:grid-cols-2">
         <a href="https://cybercrime.gov.in" target="_blank" rel="noopener noreferrer" className={`${buttonBase} border-ink`}>
-          Report online
-        </a>
-        <a
-          href={`https://wa.me/?text=${encodeURIComponent(shareText)}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={`${buttonBase} border-ink`}
-        >
-          Tell my family
+          Report online at cybercrime.gov.in
         </a>
         <button type="button" onClick={onReset} className={`${buttonBase} border-line`}>
           Check another call
@@ -142,7 +208,11 @@ export function ResultCard({ result, onReset, ref }: { result: AnalysisResult; o
       </div>
 
       <p className="mt-4 text-sm text-muted">
-        {result.source === 'gemini+rules' ? 'Checked by Google Gemini AI and CallCheck safety rules.' : 'Checked by CallCheck safety rules.'}
+        {result.source === 'gemini+rules'
+          ? 'Checked by Google Gemini AI and CallCheck safety rules.'
+          : result.source === 'groq+rules'
+            ? 'Checked by AI (Groq) and CallCheck safety rules.'
+            : 'Checked by CallCheck safety rules.'}
       </p>
     </section>
   );
