@@ -66,6 +66,9 @@ Victims are scared and rushed, and many are not tech-savvy. They need **one clea
 
 ## Features
 
+- **Calm, guided design for frightened users.** The home screen reassures first ("You can end the call") and offers three big choices: **Check a suspicious call**, **Tell us what happened**, **I've already sent money**. The check asks **one question at a time** (Yes / No / I'm not sure) with a progress bar and **Read this question aloud**. A strong warning sign shows "This is likely a scam. You can end the call now" at once, before the questions end.
+- **Check a photo.** Upload a fake warrant, ID card or notice received on WhatsApp. Gemini vision reads it, the rule engine checks the text it read as a safety floor, and the photo is never stored (`/api/check-document`, JPEG/PNG/WebP up to 4 MB, shrunk in the browser first).
+- **"I've already sent money" path** with the urgent recovery steps: call 1930 at once, call the bank, report at cybercrime.gov.in, keep the proof.
 - **Answers in about 2 seconds** with Gemini Flash-Lite. If the AI is slow, the browser stops waiting after 15s and the rule engine answers on the phone.
 - **Works without typing.** Tick yes/no questions, or tap **Speak instead of typing**. The browser's live speech recognition (Indian English) is used when available. If it is missing or its service fails (for example Chromium, Brave or Linux builds), the app records the audio and **Gemini transcribes it** through `/api/transcribe`, so voice typing works in every browser with a microphone.
 - **"On the call right now?" panel** with a one-tap **Call 1930** (National Cyber Crime Helpline).
@@ -90,7 +93,7 @@ Most people at risk use a smartphone and are not tech-savvy, so CallCheck instal
 | --- | --- |
 | Framework | **Next.js 16** (App Router, standalone output), **React 19**, **TypeScript** (strict) |
 | Styling | **Tailwind CSS 4** with design tokens |
-| AI | **Google Gemini** (`gemini-3.5-flash-lite`, about 2s per answer) through the official `@google/genai` SDK, with structured JSON schema output. Groq as failover. |
+| AI | **Google Gemini** (`gemini-3.5-flash-lite`, about 2s per answer) through the official `@google/genai` SDK, with structured JSON schema output. **Gemini vision** for photo checks. Groq as failover. |
 | Voice | **Google Cloud Text-to-Speech** (read aloud), **Gemini audio understanding** (voice typing fallback), Web Speech API |
 | Secrets | **Google Secret Manager** |
 | Hosting | **Google Cloud Run** (Docker, non-root, port 8080) |
@@ -182,20 +185,24 @@ src/
     api/analyze/route.ts      POST: validate → rules + AI chain → merged verdict
     api/speak/route.ts        POST: text → MP3 (Google Cloud Text-to-Speech)
     api/transcribe/route.ts   POST: recorded audio → text (Gemini)
+    api/check-document/route.ts  POST: photo of a warrant/ID → verdict (Gemini vision + rules)
     api/health/route.ts       GET: health and AI availability
   components/
-    ScamChecker.tsx           Checklist, text and voice input, instant on-device verdict, submit
+    ScamChecker.tsx           Guided flow: home → one question at a time → tell us → result / already paid
+    DocumentCheck.tsx         Photo check card: pick or take a photo, get a verdict
     ResultCard.tsx            Verdict, script, steps, warning signs, read aloud, actions
     FamilyContact.tsx         Save a family member and alert them in one tap
     InstallApp.tsx            "Add to home screen" and service worker registration
     TextSizeToggle.tsx        Bigger-text accessibility toggle
   hooks/
     useSpeechRecognition.ts   Live browser speech, falling back to record + transcribe
+    useReadAloud.ts           Cloud Text-to-Speech playback with browser-voice fallback
   lib/
     rules.ts                  10 digital arrest red-flag rules and the scoring
     analyze.ts                Validation, AI sanitising, safety-first merge
     gemini.ts                 System prompt, JSON schema, Gemini + Groq failover
     voice.ts                  Cloud Text-to-Speech and Gemini transcription (server only)
+    document.ts               Photo check: prompt, schema, sanitising, rules floor (server only)
     advice.ts                 Verified fallback advice and helplines
     advice-hi.ts              Fixed Hindi safety advice, used only for read-aloud
     examples.ts               One-tap sample situations
