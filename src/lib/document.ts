@@ -1,5 +1,5 @@
 import 'server-only';
-import { DOCUMENT_TYPES, MAX_DOCUMENT_BYTES } from './document-formats';
+import { DOCUMENT_TYPES, MAX_DOCUMENT_BYTES, PDF_TYPE } from './document-formats';
 import { GoogleGenAI } from '@google/genai';
 import { DEFAULT_ADVICE } from './advice';
 import { InputError, type DisplayFlag } from './analyze';
@@ -47,6 +47,11 @@ export function validateDocumentInput(body: unknown): DocumentInput {
     throw new DocumentSizeError('That file is too large. Please try a smaller one.');
   }
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(data)) throw new InputError('That file could not be read. Please try again.');
+  if (mimeType === PDF_TYPE) {
+    // Inspect only the header area, including PDFs with a short preamble.
+    const header = Buffer.from(data.slice(0, 1368), 'base64').subarray(0, 1024);
+    if (!header.includes('%PDF-')) throw new InputError('Choose the original PDF or a screenshot of the document.');
+  }
   return { image: data, mimeType };
 }
 
@@ -130,7 +135,7 @@ function withHelpline(steps: readonly string[]): readonly string[] {
 }
 
 const NO_AI_SUMMARY =
-  'We could not read this file right now. Remember: police, CBI and courts never send warrants or notices on WhatsApp, and never ask for money.';
+  'The document reader was unavailable or returned an unusable result. Use the Yes/No questions to check the call.';
 
 /**
  * Reads the image with AI, then runs the rule engine on the text the AI read.
@@ -168,25 +173,26 @@ export async function checkDocument(
   const rules = detectRedFlags(ai.extractedText);
   const verdict = maxVerdict(rules.verdict, ai.verdict);
   // If the rules raised the verdict, the AI's wording would be too soft: use the verified advice.
-  const aiText = ai.verdict === verdict;
+  const aiText = ai.verdict === verdict ? ai : null;
   const advice = DEFAULT_ADVICE[verdict];
   const seen = new Set<string>();
   // The AI quotes the image itself. Rule flags are added only when the AI missed the danger.
-  const ruleFlags = aiText && ai.redFlags.length ? [] : rules.flags.map(({ label, quote, why }) => ({ label, quote, why }));
-  const redFlags = [...ai.redFlags, ...ruleFlags]
+  const flags = aiText?.redFlags.length ? aiText.redFlags : rules.flags;
+  const redFlags = flags
     .filter((flag) => {
       const key = flag.label.toLowerCase();
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
     })
-    .slice(0, 8);
+    .slice(0, 8)
+    .map(({ label, quote, why }) => ({ label, quote, why }));
 
   return {
     verdict,
     riskScore: Math.max(rules.riskScore, ai.riskScore),
-    documentType: ai.documentType,
-    summary: (aiText && ai.summary) || advice.summary,
+    documentType: aiText?.documentType ?? '',
+    summary: aiText?.summary || advice.summary,
     redFlags,
     whatToDoNow: withHelpline(aiText && ai.whatToDoNow.length >= 2 ? ai.whatToDoNow : advice.whatToDoNow),
     source: 'gemini+rules',

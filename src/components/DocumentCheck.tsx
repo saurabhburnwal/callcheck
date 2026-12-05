@@ -8,7 +8,7 @@ const MAX_SIDE = 1600;
 const WAIT_MS = 25_000;
 
 const VERDICT_TEXT: Record<DocumentResult['verdict'], { title: string; box: string; text: string }> = {
-  SCAM: { title: 'This is a fake. It is a scam.', box: 'bg-danger-soft border-danger', text: 'text-danger' },
+  SCAM: { title: 'This document shows strong scam warning signs.', box: 'bg-danger-soft border-danger', text: 'text-danger' },
   SUSPICIOUS: { title: 'Be careful. This looks suspicious.', box: 'bg-warn-soft border-warn', text: 'text-ink' },
   LOW_RISK: { title: 'We found no clear scam signs.', box: 'bg-ok-soft border-ok', text: 'text-ink' },
 };
@@ -33,8 +33,8 @@ async function shrink(file: File): Promise<string> {
   return canvas.toDataURL('image/jpeg', 0.85).split(',')[1] ?? '';
 }
 
-async function prepareUpload(file: File) {
-  if (file.type !== PDF_TYPE) {
+async function prepareUpload(file: File, mimeType: string) {
+  if (mimeType !== PDF_TYPE) {
     try {
       const image = await shrink(file);
       if (image) return { image, mimeType: 'image/jpeg' };
@@ -42,7 +42,7 @@ async function prepareUpload(file: File) {
       // Some browsers can upload a supported image even when their decoder cannot open it.
     }
   }
-  if (!DOCUMENT_TYPES.includes(file.type)) throw new Error('Please choose a PDF or take a screenshot.');
+  if (!DOCUMENT_TYPES.includes(mimeType)) throw new Error('Please choose a PDF or take a screenshot.');
   if (file.size > MAX_DOCUMENT_BYTES) throw new Error('Choose a file under 4 MiB or take a screenshot.');
   const image = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -50,16 +50,16 @@ async function prepareUpload(file: File) {
     reader.onerror = () => reject(new Error('This file could not be opened. Please choose it again.'));
     reader.readAsDataURL(file);
   });
-  return { image, mimeType: file.type };
+  return { image, mimeType };
 }
 
 /** "Got a warrant or ID card on WhatsApp?": upload a photo and Gemini checks it for forgery. */
-export function DocumentCheck() {
+export function DocumentCheck({ onGuidedCheck }: { onGuidedCheck: () => void }) {
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
   const [preview, setPreview] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const resultRef = useRef<HTMLDivElement>(null);
-  const ids = { title: useId(), input: useId() };
+  const ids = { title: useId(), input: useId(), instructions: useId(), resultTitle: useId() };
 
   useEffect(() => () => {
     if (preview) URL.revokeObjectURL(preview);
@@ -74,16 +74,19 @@ export function DocumentCheck() {
     event.target.value = '';
     if (!file) return;
     setPreview(null);
-    if (file.type !== PDF_TYPE && !file.type.startsWith('image/')) {
+    // Some mobile file pickers return an empty or generic MIME type for downloaded PDFs.
+    const unspecifiedType = !file.type || file.type === 'application/octet-stream';
+    const mimeType = unspecifiedType && /\.pdf$/i.test(file.name) ? PDF_TYPE : file.type;
+    if (mimeType !== PDF_TYPE && !mimeType.startsWith('image/')) {
       setStatus({ kind: 'error', message: 'Please choose a photo or PDF.' });
       return;
     }
-    setPreview(file.type === PDF_TYPE ? null : URL.createObjectURL(file));
+    setPreview(mimeType === PDF_TYPE ? null : URL.createObjectURL(file));
     setStatus({ kind: 'loading' });
     try {
       let upload;
       try {
-        upload = await prepareUpload(file);
+        upload = await prepareUpload(file, mimeType);
       } catch (error) {
         setStatus({ kind: 'error', message: error instanceof Error ? error.message : 'Please choose the file again.' });
         return;
@@ -103,7 +106,7 @@ export function DocumentCheck() {
     } catch {
       setStatus({
         kind: 'error',
-        message: 'We could not check this file right now. Police never send warrants on WhatsApp. If in doubt, call 1930.',
+        message: 'We could not read this file. You can still use the Yes/No questions to check what the caller asked you to do.',
       });
     }
   }
@@ -114,12 +117,16 @@ export function DocumentCheck() {
     inputRef.current?.focus();
   }
 
+  const assessment = status.kind === 'done' && status.result.source !== 'rules'
+    ? VERDICT_TEXT[status.result.verdict]
+    : { title: 'We could not assess this file.', box: 'bg-surface-soft border-line', text: 'text-ink' };
+
   return (
     <section aria-labelledby={ids.title} className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
       <h2 id={ids.title} className="text-2xl font-bold text-ink">
         Got a warrant or ID card on WhatsApp?
       </h2>
-      <p className="mt-2 text-lg text-muted">
+      <p id={ids.instructions} className="mt-2 text-lg text-muted">
         Scammers send fake arrest warrants, police ID cards and notices. Choose a photo, screenshot or PDF to check for warning signs.
         CallCheck does not save the file. PDFs can be up to 4 MiB.
       </p>
@@ -133,7 +140,8 @@ export function DocumentCheck() {
           ref={inputRef}
           id={ids.input}
           type="file"
-          accept="image/*,application/pdf"
+          accept="image/*,application/pdf,.pdf"
+          aria-describedby={ids.instructions}
           className="sr-only"
           onChange={onFile}
           disabled={status.kind === 'loading'}
@@ -159,10 +167,12 @@ export function DocumentCheck() {
           <div
             ref={resultRef}
             tabIndex={-1}
-            className={`rounded-xl border-2 p-4 outline-none ${VERDICT_TEXT[status.result.verdict].box}`}
+            role="region"
+            aria-labelledby={ids.resultTitle}
+            className={`rounded-xl border-2 p-4 outline-none ${assessment.box}`}
           >
-            <h3 className={`text-2xl font-extrabold ${VERDICT_TEXT[status.result.verdict].text}`}>
-              {VERDICT_TEXT[status.result.verdict].title}
+            <h3 id={ids.resultTitle} className={`text-2xl font-extrabold ${assessment.text}`}>
+              {assessment.title}
             </h3>
             {status.result.documentType && <p className="mt-1 text-base text-muted">{status.result.documentType}</p>}
             <p className="mt-2 text-lg text-ink">{status.result.summary}</p>
@@ -203,9 +213,16 @@ export function DocumentCheck() {
               </button>
             </div>
             <p className="mt-3 text-sm text-muted">
-              Checked by {status.result.source === 'rules' ? 'safety rules only' : 'Google Gemini and safety rules'}.
+              {status.result.source === 'rules'
+                ? 'General safety guidance. The file contents could not be checked.'
+                : 'Checked by Google Gemini and CallCheck safety rules.'}
             </p>
           </div>
+        )}
+        {(status.kind === 'error' || (status.kind === 'done' && status.result.source === 'rules')) && (
+          <button type="button" className="mt-3 min-h-14 w-full rounded-xl bg-primary px-5 text-lg font-bold text-on-primary" onClick={onGuidedCheck}>
+            Check the call with Yes/No questions
+          </button>
         )}
       </div>
     </section>

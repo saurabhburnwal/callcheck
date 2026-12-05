@@ -1,8 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { POST } from '@/app/api/check-document/route';
 import { GET } from '@/app/api/health/route';
 import { getGeminiAnalyzer } from '@/lib/gemini';
-import { getDocumentReader } from '@/lib/document';
+import { createDocumentReader, getDocumentReader } from '@/lib/document';
 
 vi.mock('@/lib/document', async (load) => ({
   ...await load<typeof import('@/lib/document')>(),
@@ -14,7 +15,7 @@ vi.mock('@/lib/gemini', async (load) => ({
 }));
 
 const docUrl = 'http://localhost/api/check-document';
-const pdf = { image: Buffer.from('%PDF-1.4\n%%EOF').toString('base64'), mimeType: 'application/pdf' };
+const pdf = { image: readFileSync(new URL('./fixtures/sample-call-notice.pdf', import.meta.url)).toString('base64'), mimeType: 'application/pdf' };
 function upload(ip: string, headers: Record<string, string> = {}) {
   return new Request(docUrl, {
     method: 'POST',
@@ -34,6 +35,29 @@ describe('document route', () => {
     expect(res.status).toBe(200);
     expect(reader).toHaveBeenCalledWith(pdf);
     expect(await res.json()).toMatchObject({ verdict: 'SCAM', source: 'gemini+rules' });
+  });
+
+  it('serializes the complete PDF with the real Gemini SDK and handles an unavailable reader', async () => {
+    // Intercept the SDK transport. No credentials or external requests are needed.
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response('{}', { status: 400 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      vi.mocked(getDocumentReader).mockReturnValueOnce(createDocumentReader({ NODE_ENV: 'test', GEMINI_API_KEY: 'local-test' }));
+      const res = await POST(upload('sdk-pdf'));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [target, init] = fetchMock.mock.calls[0];
+      const sent = await new Request(target, init).json();
+      expect(sent.contents[0].parts).toContainEqual({
+        inlineData: { mimeType: pdf.mimeType, data: pdf.image },
+      });
+      expect(await res.json()).toMatchObject({
+        source: 'rules', redFlags: [], summary: expect.stringContaining('Yes/No questions'),
+      });
+    } finally {
+      warn.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('rejects oversized uploads before calling the reader', async () => {

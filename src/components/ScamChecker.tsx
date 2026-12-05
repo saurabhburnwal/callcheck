@@ -78,7 +78,7 @@ export function ScamChecker() {
   const [online, setOnline] = useState(true);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const resultRef = useRef<HTMLElement>(null);
-  const ids = { text: useId(), help: useId(), error: useId() };
+  const ids = { text: useId(), help: useId(), error: useId(), question: useId(), hint: useId(), progress: useId() };
   const reader = useReadAloud();
   const stopReading = reader.stop;
 
@@ -267,7 +267,7 @@ export function ScamChecker() {
 
         {/* Secondary: checking a photo of a "warrant" or ID card sent on WhatsApp. */}
         <div className="mt-10">
-          <DocumentCheck />
+          <DocumentCheck onGuidedCheck={() => setView({ kind: 'question', index: 0 })} />
         </div>
 
         <section id="example" aria-labelledby="example-title" className="mt-10 space-y-3 border-t border-line pt-6 text-lg">
@@ -291,7 +291,7 @@ export function ScamChecker() {
           <BackButton
             onClick={() => setView(view.index === 0 ? { kind: 'home' } : { kind: 'question', index: view.index - 1 })}
           />
-          <p className="text-muted">
+          <p id={ids.progress} className="text-muted">
             Question {step} of {GUIDED.length}
           </p>
         </div>
@@ -307,14 +307,14 @@ export function ScamChecker() {
           <div className="h-full rounded-full bg-primary" style={{ width: `${(step / GUIDED.length) * 100}%` }} />
         </div>
 
-        {strongSign && <StrongSignAlert announce={announceAlert} onSee={() => void runCheck()} />}
-
-        <h1 ref={headingRef} tabIndex={-1} className={`${heading} mt-8`}>
+        <h1 id={ids.question} ref={headingRef} tabIndex={-1} aria-describedby={`${ids.progress} ${ids.hint}`} className={`${heading} mt-8`}>
           {q.question}
         </h1>
-        <p className="mt-3 text-xl text-muted">{q.hint}</p>
+        <p id={ids.hint} className="mt-3 text-xl text-muted">{q.hint}</p>
 
-        <div className="mt-7 space-y-3" role="group" aria-label="Your answer">
+        {strongSign && <StrongSignAlert announce={announceAlert} onSee={() => void runCheck()} />}
+
+        <div className="mt-7 space-y-3" role="group" aria-labelledby={ids.question}>
           {(
             [
               ['yes', 'Yes'],

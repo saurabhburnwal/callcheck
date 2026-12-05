@@ -171,7 +171,7 @@ The prompt is in `src/lib/gemini.ts`. It is designed so the AI is useful to a fr
 
 `npm run lint`, `npm run typecheck` and `npm run build` are also part of the gate before every deploy.
 
-For the mobile browser smoke test, start the app, install Chromium with `npx playwright install chromium`, then run `npm run test:e2e`. Set `CALLCHECK_URL` to check another deployment. The test simulates a failed analysis request and verifies the on-device verdict and first action.
+For the mobile browser smoke test, start the app, install Chromium with `npx playwright install chromium`, then run `npm run test:e2e`. Set `CALLCHECK_URL` to check another deployment. The smoke test uploads a [synthetic one-page PDF](tests/fixtures/sample-call-notice.pdf) to an intercepted document route, checks the unreadable-file message, and uses the keyboard to open an on-device verdict when online call analysis is unavailable.
 
 ## Run locally
 
