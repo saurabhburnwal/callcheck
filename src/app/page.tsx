@@ -9,8 +9,8 @@ export default function Home() {
     <>
       <header className="mx-auto w-full max-w-2xl px-5">
         <div className="flex items-center justify-between gap-3 border-b border-line py-4">
-          <Link href="/" className="flex min-h-12 items-center gap-2 text-2xl font-extrabold text-ink">
-            <Image src="/icon.svg" alt="" width={36} height={36} priority />
+          <Link href="/" className="flex min-h-12 min-w-0 shrink items-center gap-2 text-xl font-extrabold text-ink sm:text-2xl">
+            <Image src="/icon.svg" alt="" width={36} height={36} priority className="shrink-0" />
             CallCheck
           </Link>
           <TextSizeToggle />
