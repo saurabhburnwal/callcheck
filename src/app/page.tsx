@@ -13,7 +13,16 @@ export default function Home() {
             <Image src="/icon.svg" alt="" width={36} height={36} priority className="shrink-0" />
             CallCheck
           </Link>
-          <TextSizeToggle />
+          <div className="flex shrink-0 items-center gap-2">
+            {/* Phones have the fixed bar at the bottom; larger screens get the button here. */}
+            <a
+              href="tel:1930"
+              className="hidden min-h-12 items-center rounded-xl bg-primary px-4 font-bold text-on-primary lg:inline-flex"
+            >
+              Call 1930
+            </a>
+            <TextSizeToggle />
+          </div>
         </div>
       </header>
 

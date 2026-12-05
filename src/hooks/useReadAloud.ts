@@ -15,6 +15,8 @@ export function useReadAloud() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   // Keep the utterance referenced, or some browsers garbage-collect it mid-speech.
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  // Bumped by every stop() or new speak(), so a late reply or timer from an older request does nothing.
+  const requestRef = useRef(0);
 
   useEffect(() => {
     if (!('speechSynthesis' in window)) return;
@@ -32,6 +34,8 @@ export function useReadAloud() {
   useEffect(() => () => audioRef.current?.pause(), []);
 
   const stop = useCallback(() => {
+    requestRef.current += 1;
+    utteranceRef.current = null;
     audioRef.current?.pause();
     audioRef.current = null;
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
@@ -60,8 +64,12 @@ export function useReadAloud() {
     utterance.onerror = () => setSpeaking(false);
     utteranceRef.current = utterance;
     // Chrome can drop speak() called straight after cancel().
-    window.setTimeout(() => synth.speak(utterance), 100);
     window.setTimeout(() => {
+      if (utteranceRef.current === utterance) synth.speak(utterance);
+    }, 100);
+    window.setTimeout(() => {
+      // Stopped, or a newer request took over: leave the speech alone.
+      if (utteranceRef.current !== utterance) return;
       if (!started) {
         synth.cancel();
         unavailable();
@@ -72,6 +80,7 @@ export function useReadAloud() {
   const speak = useCallback(
     async (message: string, lang: ReadLang = 'en-IN') => {
       stop();
+      const request = requestRef.current;
       setSpeakError(null);
       setSpeaking(true);
       const voice = lang === 'hi-IN' ? hindiVoice : null;
@@ -83,7 +92,10 @@ export function useReadAloud() {
           signal: AbortSignal.timeout(10_000),
         });
         if (!response.ok) throw new Error(String(response.status));
-        const url = URL.createObjectURL(await response.blob());
+        const blob = await response.blob();
+        // The user pressed Stop or moved on while we waited: do not start playing now.
+        if (request !== requestRef.current) return;
+        const url = URL.createObjectURL(blob);
         const audio = new Audio(url);
         audioRef.current = audio;
         const done = () => {
@@ -95,8 +107,14 @@ export function useReadAloud() {
         };
         audio.onended = done;
         audio.onerror = done;
-        await audio.play();
+        try {
+          await audio.play();
+        } catch (playError) {
+          URL.revokeObjectURL(url);
+          throw playError;
+        }
       } catch {
+        if (request !== requestRef.current) return;
         audioRef.current = null;
         speakWithBrowser(message, lang, voice);
       }

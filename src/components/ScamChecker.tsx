@@ -61,7 +61,7 @@ type View =
   | { kind: 'home' }
   | { kind: 'question'; index: number }
   | { kind: 'describe'; fromQuestions: boolean }
-  | { kind: 'paid' }
+  | { kind: 'paid'; back: View }
   | { kind: 'loading' }
   | { kind: 'result'; result: AnalysisResult };
 
@@ -137,6 +137,7 @@ export function ScamChecker() {
   const strongSign = yesIds.length > 0 && detectRedFlags('', yesIds).verdict === 'SCAM';
 
   async function runCheck() {
+    const fromQuestions = view.kind !== 'describe' || view.fromQuestions;
     const input = { text: text.trim(), checklist: yesIds };
     if (!input.text && input.checklist.length === 0) {
       // Nothing to send (all "No" / "Not sure"): the rules still give careful advice.
@@ -162,7 +163,7 @@ export function ScamChecker() {
       }
       if (!response.ok) {
         setError((data as { error?: string }).error ?? 'Something went wrong. Please try again.');
-        setView({ kind: 'describe', fromQuestions: false });
+        setView({ kind: 'describe', fromQuestions });
         return;
       }
       setView({ kind: 'result', result: data as AnalysisResult });
@@ -246,7 +247,7 @@ export function ScamChecker() {
             </span>
             <Chevron className="text-primary" />
           </button>
-          <button type="button" onClick={() => setView({ kind: 'paid' })} className={`${card} border-line bg-surface`}>
+          <button type="button" onClick={() => setView({ kind: 'paid', back: { kind: 'home' } })} className={`${card} border-line bg-surface`}>
             <span>
               <span className="block text-2xl font-bold text-danger">I&apos;ve already sent money</span>
               <span className="mt-1 block text-lg text-muted">Get help immediately</span>
@@ -458,7 +459,7 @@ export function ScamChecker() {
   if (view.kind === 'paid') {
     return (
       <div className="pt-6">
-        <BackButton onClick={() => setView({ kind: 'home' })} />
+        <BackButton onClick={() => setView(view.back)} />
         <h1 ref={headingRef} tabIndex={-1} className={`${heading} mt-4 text-danger`}>
           Act now. The first few hours matter most.
         </h1>
@@ -522,7 +523,7 @@ export function ScamChecker() {
         ref={resultRef}
         result={view.result}
         onReset={reset}
-        onPaid={() => setView({ kind: 'paid' })}
+        onPaid={() => setView({ kind: 'paid', back: view })}
         wroteSomething={Boolean(text.trim())}
       />
     </div>
@@ -532,7 +533,8 @@ export function ScamChecker() {
 /** Shown as soon as an answer is a strong digital arrest sign, before any server call. */
 function StrongSignAlert({ onSee }: { onSee: () => void }) {
   return (
-    <div role="alert" className="mt-6 rounded-2xl border-2 border-danger bg-danger-soft p-5">
+    // role="status", not "alert": it re-mounts on every question and must not be re-shouted each time.
+    <div role="status" className="mt-6 rounded-2xl border-2 border-danger bg-danger-soft p-5">
       <p className="text-2xl font-bold text-danger">This is likely a scam. You can end the call now.</p>
       <p className="mt-2 text-lg">Real police never arrest anyone or ask for money on a phone or video call.</p>
       <button type="button" onClick={onSee} className={`mt-4 ${bigButton} bg-danger text-white`}>
