@@ -1,0 +1,41 @@
+# CallCheck
+
+> CallCheck tells people in India, in seconds, whether a "police" or "CBI" call is a Digital Arrest scam, and exactly what to say and do next, before any money or data is lost.
+
+Built for PromptWars x Quad AI Bengaluru, challenge "Fraud Shield: Fighting AI-Powered Scams".
+Stage chosen: the hook (trust and panic). Scam chosen: digital arrest / fake police or CBI.
+Users: elderly parents, first-time smartphone users, students and job seekers who are scared and rushed.
+
+- Live app: https://callcheck-543269756387.asia-south1.run.app
+- Source code: https://github.com/saurabhburnwal/callcheck
+
+## What the user can do
+
+- Answer simple yes/no questions about the call (no typing needed).
+- Speak or type what the caller said. Google Gemini explains the verdict and quotes the exact warning-sign words.
+- Check a photo of a fake "arrest warrant", ID card or notice sent on WhatsApp. Gemini vision looks for forgery signs.
+- Get a verdict (SCAM, SUSPICIOUS or LOW_RISK), a risk score from 0 to 100, a sentence to say before hanging up, and numbered next steps.
+- "I've already sent money": steps to act in the first hours (call 1930, call the bank, report at cybercrime.gov.in, keep proof).
+- One tap: Call 1930, report at cybercrime.gov.in, alert family on WhatsApp, read the result aloud, bigger text.
+- Install as a phone app (PWA), share a WhatsApp or SMS message straight into it, and use it offline.
+
+## How the AI is used
+
+- Google Gemini (gemini-3.5-flash-lite, about 2 seconds) through the official @google/genai SDK, on the server only.
+- Structured JSON output with a response schema, temperature 0.2, and a system prompt written for frightened, non-technical users.
+- User text and text inside photos are fenced and treated as untrusted data, so prompt injection cannot change the result.
+- A rule engine checks 10 known digital arrest tactics. It is a safety floor: the AI can raise the risk but never lower it.
+- Failover: several Gemini keys rotate, then Groq, then the rule engine. If the AI is down, the user still gets a correct verdict and verified advice.
+
+## Privacy and safety
+
+- No account and no database. Text, voice and photos are processed for one request and never stored.
+- Input validation, size limits, per-IP rate limits, strict security headers, and AI output sanitising.
+- CallCheck gives safety guidance, not legal advice.
+
+## Helplines (India)
+
+- 1930: National Cyber Crime Helpline
+- cybercrime.gov.in: report online
+- Sanchar Saathi (Chakshu): report the fraud number
+- 112: emergency
