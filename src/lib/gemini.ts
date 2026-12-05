@@ -1,9 +1,10 @@
 import 'server-only';
-import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { GoogleGenAI } from '@google/genai';
 import type { AiAnalyzer, AiRawResult } from './analyze';
 
-export const DEFAULT_MODEL = 'gemini-3.5-flash';
-const TIMEOUT_MS = 15_000;
+// Flash-Lite answers in about 2 seconds, which matters for someone who is on the call right now.
+export const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+const TIMEOUT_MS = 12_000;
 
 export const SYSTEM_INSTRUCTION = `You are CallCheck, a calm safety assistant that protects people in India from "Digital Arrest" scams.
 Your users are often elderly, first-time smartphone users, students or job seekers. They may be scared and on a live call with the scammer right now.
@@ -83,8 +84,6 @@ export function createGeminiAnalyzer(
         responseJsonSchema: RESPONSE_SCHEMA,
         temperature: 0.2,
         maxOutputTokens: 2048,
-        // Low thinking keeps answers fast for someone who may be on the call right now.
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         abortSignal: AbortSignal.timeout(TIMEOUT_MS),
       },
     });

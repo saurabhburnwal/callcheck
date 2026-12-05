@@ -66,7 +66,7 @@ Victims are scared and rushed, and many are not tech-savvy. They need **one clea
 
 ## Features
 
-- **Answers in seconds.** Gemini runs at a low thinking level. Rules-only mode responds instantly.
+- **Answers in about 2 seconds** with Gemini Flash-Lite. If the AI is slow (over 12s), the rule engine answers instantly.
 - **Works without typing.** Tick yes/no questions, or tap **Speak instead** (Web Speech API, Indian English).
 - **"On the call right now?" panel** with a one-tap **Call 1930** (National Cyber Crime Helpline).
 - **Read aloud** with speech synthesis, for low-literacy and low-vision users.
@@ -80,7 +80,7 @@ Victims are scared and rushed, and many are not tech-savvy. They need **one clea
 | --- | --- |
 | Framework | **Next.js 16** (App Router, standalone output), **React 19**, **TypeScript** (strict) |
 | Styling | **Tailwind CSS 4** with design tokens |
-| AI | **Google Gemini** (`gemini-3.5-flash`) through the official `@google/genai` SDK, with structured JSON schema output |
+| AI | **Google Gemini** (`gemini-3.5-flash-lite`, about 2s per answer) through the official `@google/genai` SDK, with structured JSON schema output |
 | Hosting | **Google Cloud Run** (Docker, non-root, port 8080) |
 | Testing | **Vitest**: unit tests for rules, merging, sanitising, rate limit, prompt, plus API route tests |
 | Quality | ESLint (`eslint-config-next`), `tsc --noEmit` |
@@ -124,11 +124,14 @@ npm run build     # production build
 ## Deploy to Google Cloud Run
 
 ```bash
+# One-time: store the key in Secret Manager
+printf '%s' "YOUR_KEY" | gcloud secrets create gemini-api-key --data-file=-
+
 gcloud run deploy callcheck --source . --region asia-south1 \
-  --allow-unauthenticated --set-env-vars GEMINI_API_KEY=YOUR_KEY
+  --allow-unauthenticated --set-secrets GEMINI_API_KEY=gemini-api-key:latest
 ```
 
-(For production, store the key in Secret Manager and use `--set-secrets GEMINI_API_KEY=gemini-api-key:latest`.)
+The live service reads the key from **Secret Manager**, so it never appears in code or service config.
 
 ## Project structure
 
