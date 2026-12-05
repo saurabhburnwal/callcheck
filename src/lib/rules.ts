@@ -34,6 +34,16 @@ export interface RuleResult {
   flags: FoundFlag[];
 }
 
+// Match disclosure requests and common ways users report them ("they asked for my OTP").
+const CREDENTIAL = String.raw`(?:otp|pin|cvv|password|one[- ]time (?:password|code)|verification code|(?:six|6)[- ]digits?(?: code)?)\b`;
+const CREDENTIAL_REQUEST = new RegExp(
+  String.raw`\b(?:read(?: out)?|share|give|send|tell|provide|confirm|disclose|ask(?:ed)? (?:me |us )?for|want(?:ed)?|need(?:ed)?) (?:me |us |them )?(?:your |my |the |an? )?` + CREDENTIAL,
+);
+const PROTECTIVE_ADVICE = new RegExp(
+  String.raw`\b(?:never|do not|don't|dont|not to|should not|shouldn't|must not) (?:share|give|read(?: out)?|send|tell|disclose|provide) (?:anyone |anybody |me |us |them )?(?:your |my |the |an? |any )?` + CREDENTIAL,
+  'g',
+);
+
 export const RED_FLAGS: readonly RedFlagRule[] = Object.freeze([
   {
     id: 'digital_arrest',
@@ -122,8 +132,9 @@ export const RED_FLAGS: readonly RedFlagRule[] = Object.freeze([
     weight: 30,
     question: 'Did they ask for an OTP, PIN, bank details, or to install an app?',
     patterns: [
-      /\botp\b/, /\bpin\b/, /\bcvv\b/, /bank (details|account number|statement)/, /aadhaar (number|card|details)/,
-      /\bpassword\b/, /anydesk/, /teamviewer/, /screen ?shar/, /(download|install) (an |the |this )?app/, /net ?banking/,
+      CREDENTIAL_REQUEST,
+      /\b(?:what(?:'s| is)|i need|we need) (?:your|the) (?:otp|pin|cvv|password|verification code)\b/, /bank (details|account number|statement)/, /aadhaar (number|card|details)/,
+      /anydesk/, /teamviewer/, /screen ?shar/, /(download|install) (an |the |this )?app/, /net ?banking/,
     ],
   },
   {
@@ -199,13 +210,30 @@ export function detectRedFlags(text = '', checklist: readonly string[] = []): Ru
   const quoteSource = normalized.length === display.length ? display : normalized;
   const found = new Map<string, FoundFlag>();
 
+  // Mask only the warning itself. Keep offsets intact for quotes and evaluate later demands.
+  const mask = (warning: string) => ' '.repeat(warning.length);
+  const contextualText = normalized.replace(PROTECTIVE_ADVICE, mask);
   for (const flag of RED_FLAGS) {
     for (const pattern of flag.patterns) {
-      const match = pattern.exec(normalized);
+      const match = pattern.exec(contextualText);
       if (match) {
         found.set(flag.id, { id: flag.id, label: flag.label, why: flag.why, quote: excerpt(quoteSource, match.index, match[0].length) });
         break;
       }
+    }
+  }
+
+  if (contextualText !== normalized) {
+    // "Never share your OTP with strangers. Now read it to me."
+    const remainingText = contextualText.replace(/\b(?:never|do not|don't|dont|not to) (?:read|send|give|tell|share) it (?:to|with) (?:me|us)\b/g, mask);
+    const demand = /\b(?:read|send|give|tell|share) (?:it|that code) (?:to|with) (?:me|us)\b/.exec(remainingText);
+    if (demand && !found.has('sensitive_data')) {
+      const { id, label, why } = FLAG_BY_ID.get('sensitive_data')!;
+      found.set(id, { id, label, why, quote: excerpt(quoteSource, demand.index, demand[0].length) });
+    }
+    // An authority mentioned only as the source of safety advice is insufficient evidence.
+    if (found.size === 1 && found.has('authority_impersonation') && checklist.length === 0) {
+      found.delete('authority_impersonation');
     }
   }
 

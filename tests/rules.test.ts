@@ -24,6 +24,32 @@ describe('detectRedFlags', () => {
     expect(result.verdict).toBe('LOW_RISK');
   });
 
+  it.each([
+    'Never share your OTP.',
+    'The police officer at our school said never share your OTP with anyone.',
+    'Your OTP expires in five minutes.',
+    'Never share your OTP. Do not read it to me.',
+  ])('does not flag a credential mention or protective advice: %s', (text) => {
+    expect(detectRedFlags(text).verdict).toBe('LOW_RISK');
+  });
+
+  it.each([
+    ['Read me your OTP.', 'Read me your OTP'],
+    ['They asked me for my OTP.', 'asked me for my OTP'],
+    ['Never share your OTP. Now read me your OTP.', 'read me your OTP'],
+    ['Never share your OTP with strangers. Now read it to me.', 'read it to me'],
+    ['Never share your OTP. Now read me the six digits.', 'read me the six digits'],
+  ])('flags the disclosure request in %s', (text, request) => {
+    const result = detectRedFlags(text);
+    expect(result.verdict).toBe('SUSPICIOUS');
+    expect(result.flags.find(flag => flag.id === 'sensitive_data')?.quote).toContain(request);
+  });
+
+  it('keeps real coercion and checklist answers alongside safety advice', () => {
+    expect(detectRedFlags('Never share your OTP. Do not tell your daughter. Keep your camera on. Move your savings into our verification account.').verdict).toBe('SCAM');
+    expect(detectRedFlags('Never share your OTP.', ['sensitive_data']).verdict).toBe('SUSPICIOUS');
+  });
+
   it('always marks "digital arrest" as SCAM, even alone', () => {
     expect(detectRedFlags('He said I am under digital arrest').verdict).toBe('SCAM');
     expect(detectRedFlags('DIGITALLY-ARRESTED is what they said').verdict).toBe('SCAM');

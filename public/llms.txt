@@ -1,6 +1,6 @@
 # CallCheck
 
-> CallCheck tells people in India, in seconds, whether a "police" or "CBI" call is a Digital Arrest scam, and exactly what to say and do next, before any money or data is lost.
+> CallCheck helps people in India assess whether a "police" or "CBI" call is a Digital Arrest scam, and exactly what to say and do next, before any money or data is lost.
 
 Built for PromptWars x Quad AI Bengaluru, challenge "Fraud Shield: Fighting AI-Powered Scams".
 Stage chosen: the hook (trust and panic). Scam chosen: digital arrest / fake police or CBI.
@@ -21,11 +21,11 @@ Users: elderly parents, first-time smartphone users, students and job seekers wh
 
 ## How the AI is used
 
-- Google Gemini (gemini-3.5-flash-lite, about 2 seconds) through the official @google/genai SDK, on the server only.
+- Google Gemini (gemini-3.5-flash-lite) through the official @google/genai SDK, on the server only.
 - Structured JSON output with a response schema, temperature 0.2, and a system prompt written for frightened, non-technical users.
-- User text and text inside photos are fenced and treated as untrusted data, so prompt injection cannot change the result.
+- User text and text inside photos are fenced and treated as untrusted data, to reduce the risk of following embedded instructions.
 - A rule engine checks 10 known digital arrest tactics. It is a safety floor: the AI can raise the risk but never lower it.
-- Failover: several Gemini keys rotate, then Groq, then the rule engine. If the AI is down, the user still gets a correct verdict and verified advice.
+- Failover: several Gemini keys rotate, then Groq, then the rule engine. If the AI is down, the user still gets a rules-based assessment and prewritten safety advice.
 
 ## Privacy and safety
 

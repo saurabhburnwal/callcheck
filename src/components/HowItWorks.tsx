@@ -65,7 +65,7 @@ export function HowItWorks() {
           <h3 className="text-xl font-bold">AI with a safety floor</h3>
           <ul className="mt-2 list-disc space-y-2 pl-6">
             <li>
-              <strong>Google Gemini</strong> (Flash-Lite, about 2 seconds)
+              <strong>Google Gemini</strong> (Flash-Lite)
               returns structured JSON: verdict, risk score, warning signs with
               quotes, what to say and what to do.
             </li>

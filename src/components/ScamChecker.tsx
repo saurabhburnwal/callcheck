@@ -269,6 +269,15 @@ export function ScamChecker() {
         <div className="mt-10">
           <DocumentCheck />
         </div>
+
+        <section id="example" aria-labelledby="example-title" className="mt-10 space-y-3 border-t border-line pt-6 text-lg">
+          <h2 id="example-title" className="text-2xl font-bold">Example of a suspicious call</h2>
+          <blockquote className="border-l-4 border-line pl-4">“Keep your camera on. Do not tell your daughter. Move your savings into our verification account.”</blockquote>
+          <p><strong>This is likely a scam.</strong> The check flagged the request to move savings into a “verification account.”</p>
+          <p><strong>First step from this check:</strong> “Cut the phone call immediately and turn off your phone or camera.”</p>
+          <p><strong>Words to end the call:</strong> “I know this is a fake call. I am hanging up right now.”</p>
+          <p className="text-muted">Sample call checked online by Google Gemini and CallCheck safety rules.</p>
+        </section>
       </div>
     );
   }
