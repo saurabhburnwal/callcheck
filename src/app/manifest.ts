@@ -28,6 +28,7 @@ export default function manifest(): MetadataRoute.Manifest {
     share_target: {
       action: '/',
       method: 'GET',
+      enctype: 'application/x-www-form-urlencoded',
       params: { title: 'title', text: 'text', url: 'url' },
     },
     shortcuts: [
