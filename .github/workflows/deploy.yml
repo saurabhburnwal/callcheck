@@ -1,0 +1,66 @@
+name: Deploy CallCheck
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: callcheck-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PROJECT_ID: alibi-noir-saurabh
+      REGION: asia-south1
+      SERVICE: callcheck
+      IMAGE: asia-south1-docker.pkg.dev/alibi-noir-saurabh/callcheck/callcheck:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Check application
+        run: |
+          npm ci
+          npm run check
+      - name: Build production image
+        run: docker build --tag "$IMAGE" .
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: alibi-noir-saurabh
+          workload_identity_provider: projects/543269756387/locations/global/workloadIdentityPools/callcheck-actions/providers/github
+          service_account: callcheck-deploy@alibi-noir-saurabh.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
+      - name: Publish image and update service
+        run: |
+          latest=$(git ls-remote --exit-code "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/main)
+          if [[ "${latest%%$'\t'*}" != "$GITHUB_SHA" ]]; then
+            echo "A newer commit is on main. Skipping deployment."
+            exit 0
+          fi
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          docker push "$IMAGE"
+          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
+          gcloud run services update "$SERVICE" --image="$digest" \
+            --project="$PROJECT_ID" --region="$REGION" --quiet
+          service_json=$(gcloud run services describe "$SERVICE" --project="$PROJECT_ID" --region="$REGION" --format=json)
+          jq -e '.status | .latestReadyRevisionName as $ready |
+            ($ready == .latestCreatedRevisionName) and
+            ([.traffic[] | select(.revisionName == $ready) | .percent // 0] | add == 100)' <<< "$service_json"
+          url=$(jq -r '.status.url' <<< "$service_json")
+          curl --fail --silent --show-error --retry 3 --max-time 20 "$url/api/health" | jq -e '.status == "ok"'

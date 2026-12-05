@@ -216,6 +216,12 @@ gcloud run deploy callcheck --source . --region asia-south1 --allow-unauthentica
 
 The live service reads the keys from **Secret Manager**, so they never appear in code or service config. Text-to-Speech uses the Cloud Run service account, so it needs no key.
 
+### Automatic updates from GitHub
+
+For the existing `callcheck` service in `alibi-noir-saurabh / asia-south1`, run `bash scripts/setup-cloud-run-ci.sh` once from an authenticated project administrator's terminal. It enables the identity and registry APIs, creates a dedicated image repository and deployer identity, and grants access to the image repository, this Cloud Run service and its runtime identity. GitHub authenticates through Workload Identity Federation. No Google key needs to be stored in GitHub.
+
+Each push to `main` runs the checks, builds the Dockerfile, publishes a commit-tagged image, updates the service by image digest and checks its health endpoint. The workflow updates only the image and preserves the existing runtime secrets and service settings. To deploy the current version again, open [Deploy CallCheck in GitHub Actions](https://github.com/saurabhburnwal/callcheck/actions/workflows/deploy.yml) and choose **Run workflow** on **main**. If the first run starts before IAM has propagated, rerun it after a few minutes.
+
 ## Project structure
 
 ```
