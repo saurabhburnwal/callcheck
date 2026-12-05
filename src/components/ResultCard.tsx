@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type Ref } from 'react';
+import { useEffect, useRef, useState, type Ref } from 'react';
 import { hindiReadout } from '@/lib/advice-hi';
 import { FamilyContact } from './FamilyContact';
 import type { AnalysisResult } from '@/lib/analyze';
@@ -24,18 +24,18 @@ const buttonBase = 'inline-flex min-h-12 items-center justify-center gap-2 round
 
 export function ResultCard({ result, onReset, ref }: { result: AnalysisResult; onReset: () => void; ref?: Ref<HTMLElement> }) {
   const ui = VERDICT_UI[result.verdict];
-  const [canSpeak, setCanSpeak] = useState(false);
   const [hindiVoice, setHindiVoice] = useState<SpeechSynthesisVoice | null>(null);
   const [speaking, setSpeaking] = useState(false);
+  const [speakError, setSpeakError] = useState<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  // Keep the utterance referenced, or some browsers garbage-collect it mid-speech.
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
 
   useEffect(() => {
     if (!('speechSynthesis' in window)) return;
     const synth = window.speechSynthesis;
     // Voices load late on some phones, so look again when the list changes.
     const findHindi = () => setHindiVoice(synth.getVoices().find((voice) => voice.lang.toLowerCase().startsWith('hi')) ?? null);
-    // Feature detection must run after hydration.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setCanSpeak(true);
     findHindi();
     synth.addEventListener('voiceschanged', findHindi);
     return () => {
@@ -44,17 +44,76 @@ export function ResultCard({ result, onReset, ref }: { result: AnalysisResult; o
     };
   }, []);
 
-  function speak(message: string, lang: string, voice: SpeechSynthesisVoice | null = null) {
+  useEffect(() => () => audioRef.current?.pause(), []);
+
+  function stopReading() {
+    audioRef.current?.pause();
+    audioRef.current = null;
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    setSpeaking(false);
+  }
+
+  /** Fallback: the browser's own voice. Many Linux desktops have none, so detect silence. */
+  function speakWithBrowser(message: string, lang: string, voice: SpeechSynthesisVoice | null) {
+    const unavailable = () => {
+      setSpeaking(false);
+      setSpeakError('Read aloud is not available on this device right now.');
+    };
+    if (!('speechSynthesis' in window)) return unavailable();
     const synth = window.speechSynthesis;
     synth.cancel();
+    synth.resume();
     const utterance = new SpeechSynthesisUtterance(message);
     utterance.lang = lang;
     if (voice) utterance.voice = voice;
     utterance.rate = 0.9;
+    let started = false;
+    utterance.onstart = () => {
+      started = true;
+    };
     utterance.onend = () => setSpeaking(false);
     utterance.onerror = () => setSpeaking(false);
+    utteranceRef.current = utterance;
+    // Chrome can drop speak() called straight after cancel().
+    window.setTimeout(() => synth.speak(utterance), 100);
+    window.setTimeout(() => {
+      if (!started) {
+        synth.cancel();
+        unavailable();
+      }
+    }, 2500);
+  }
+
+  /** Reads text aloud with Google Cloud Text-to-Speech (works on every device), else the browser voice. */
+  async function speak(message: string, lang: 'en-IN' | 'hi-IN', voice: SpeechSynthesisVoice | null = null) {
+    stopReading();
+    setSpeakError(null);
     setSpeaking(true);
-    synth.speak(utterance);
+    try {
+      const response = await fetch('/api/speak', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: message.slice(0, 1500), lang }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok) throw new Error(String(response.status));
+      const url = URL.createObjectURL(await response.blob());
+      const audio = new Audio(url);
+      audioRef.current = audio;
+      const done = () => {
+        URL.revokeObjectURL(url);
+        if (audioRef.current === audio) {
+          audioRef.current = null;
+          setSpeaking(false);
+        }
+      };
+      audio.onended = done;
+      audio.onerror = done;
+      await audio.play();
+    } catch {
+      audioRef.current = null;
+      speakWithBrowser(message, lang, voice);
+    }
   }
 
   function readAloud() {
@@ -64,12 +123,7 @@ export function ResultCard({ result, onReset, ref }: { result: AnalysisResult; o
       `Say this: ${result.whatToSay}`,
       `What to do now: ${result.whatToDoNow.join('. ')}`,
     ].join(' ');
-    speak(message, 'en-IN');
-  }
-
-  function stopReading() {
-    window.speechSynthesis.cancel();
-    setSpeaking(false);
+    void speak(message, 'en-IN');
   }
 
   const shareText =
@@ -147,37 +201,38 @@ export function ResultCard({ result, onReset, ref }: { result: AnalysisResult; o
         <div className="rounded-xl bg-surface-soft p-4">
           <h3 className="text-lg font-bold">Say this, then hang up</h3>
           <p className="mt-2 text-xl font-bold italic">“{result.whatToSay}”</p>
-          {canSpeak && (
-            <div className="mt-3 flex flex-wrap gap-2">
-              {speaking ? (
-                <button type="button" onClick={stopReading} className={`${buttonBase} border-ink`}>
-                  <span aria-hidden="true">⏹</span> Stop reading
+          <div className="mt-3 flex flex-wrap gap-2">
+            {speaking ? (
+              <button type="button" onClick={stopReading} className={`${buttonBase} border-ink`}>
+                <span aria-hidden="true">⏹</span> Stop reading
+              </button>
+            ) : (
+              <>
+                <button type="button" onClick={readAloud} className={`${buttonBase} border-line`}>
+                  <span aria-hidden="true">🔊</span> Read aloud in English
                 </button>
-              ) : (
-                <>
-                  <button type="button" onClick={readAloud} className={`${buttonBase} border-line`}>
-                    <span aria-hidden="true">🔊</span> Read aloud in English
-                  </button>
-                  {hindiVoice && (
-                    <button
-                      type="button"
-                      onClick={() => speak(hindiReadout(result.verdict), 'hi-IN', hindiVoice)}
-                      className={`${buttonBase} border-line`}
-                    >
-                      <span aria-hidden="true">🔊</span> Read aloud in Hindi
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
+                <button
+                  type="button"
+                  onClick={() => void speak(hindiReadout(result.verdict), 'hi-IN', hindiVoice)}
+                  className={`${buttonBase} border-line`}
+                >
+                  <span aria-hidden="true">🔊</span> Read aloud in Hindi
+                </button>
+              </>
+            )}
+          </div>
+          {speakError && (
+            <p role="alert" className="mt-2 font-semibold text-warn">
+              {speakError}
+            </p>
           )}
         </div>
 
         <div>
           <h3 className="text-lg font-bold">What to do now</h3>
           <ol className="mt-2 list-decimal space-y-2 pl-6 font-semibold">
-            {result.whatToDoNow.map((step) => (
-              <li key={step}>{step}</li>
+            {result.whatToDoNow.map((step, i) => (
+              <li key={`${i}-${step}`}>{step}</li>
             ))}
           </ol>
         </div>

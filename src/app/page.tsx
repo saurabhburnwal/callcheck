@@ -102,7 +102,7 @@ export default function Home() {
             </a>
             .
           </p>
-          <p>What you type is sent only to check it and is not stored.</p>
+          <p>What you type or say is only used to check it and is not stored.</p>
         </div>
       </footer>
     </>

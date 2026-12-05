@@ -9,8 +9,12 @@ import { sharedTextFromSearch } from '@/lib/share';
 import { ResultCard } from './ResultCard';
 
 const MAX_LENGTH = 4000;
-/** A scared user should not wait long: after this, answer with the safety rules on the phone. */
-const SERVER_WAIT_MS = 6000;
+/**
+ * How long the browser waits for the server. It must cover the server's whole AI budget
+ * (14s across Gemini keys and Groq, see TOTAL_BUDGET_MS in lib/gemini.ts) plus network time.
+ * After this, the safety rules answer on the phone.
+ */
+const SERVER_WAIT_MS = 15_000;
 
 type Example = (typeof EXAMPLES)[number];
 
@@ -196,6 +200,7 @@ export function ScamChecker({ questions }: { questions: Question[] }) {
             <button
               type="button"
               onClick={voice.toggle}
+              disabled={voice.transcribing}
               aria-pressed={voice.listening}
               className={`mb-3 inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-xl border-2 px-4 text-lg font-bold sm:w-auto ${
                 voice.listening ? 'border-danger bg-danger-soft text-danger' : 'border-ink bg-surface'
@@ -209,6 +214,11 @@ export function ScamChecker({ questions }: { questions: Question[] }) {
             <p role="status" className="mb-3 rounded-lg bg-danger-soft px-3 py-2 font-semibold text-danger">
               Listening… Say what the caller told you.
               {voice.interim && <span className="mt-1 block font-normal italic text-ink">“{voice.interim}”</span>}
+            </p>
+          )}
+          {voice.transcribing && (
+            <p role="status" className="mb-3 rounded-lg bg-surface-soft px-3 py-2 font-semibold">
+              Writing down what you said…
             </p>
           )}
           {voice.error && (
