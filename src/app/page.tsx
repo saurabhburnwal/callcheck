@@ -1,5 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
+import { HowItWorks } from '@/components/HowItWorks';
 import { InstallApp } from '@/components/InstallApp';
 import { ScamChecker } from '@/components/ScamChecker';
 import { TextSizeToggle } from '@/components/TextSizeToggle';
@@ -29,6 +30,9 @@ export default function Home() {
       <main id="main" className="mx-auto w-full max-w-2xl px-5 pb-28 lg:pb-12">
         <ScamChecker />
       </main>
+
+      {/* Closed by default so the home stays calm; still in the HTML for screen readers and crawlers. */}
+      <HowItWorks />
 
       {/* Help is always one tap away on phones, whatever screen the user is on. */}
       <a
