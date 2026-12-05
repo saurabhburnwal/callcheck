@@ -1,0 +1,205 @@
+'use client';
+
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useSpeechRecognition } from '@/hooks/useSpeechRecognition';
+import type { AnalysisResult } from '@/lib/analyze';
+import { EXAMPLES } from '@/lib/examples';
+import { ResultCard } from './ResultCard';
+
+const MAX_LENGTH = 4000;
+
+interface Question {
+  id: string;
+  question: string;
+}
+
+type Status = { kind: 'idle' } | { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'done'; result: AnalysisResult };
+
+/** The main flow: tick warning signs and/or describe the call, then get a verdict. */
+export function ScamChecker({ questions }: { questions: Question[] }) {
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [text, setText] = useState('');
+  const [status, setStatus] = useState<Status>({ kind: 'idle' });
+  const textAreaRef = useRef<HTMLTextAreaElement>(null);
+  const resultRef = useRef<HTMLElement>(null);
+  const ids = { text: useId(), help: useId(), error: useId() };
+
+  const appendSpeech = useCallback((spoken: string) => {
+    setText((current) => `${current} ${spoken}`.trim().slice(0, MAX_LENGTH));
+  }, []);
+  const voice = useSpeechRecognition(appendSpeech);
+
+  useEffect(() => {
+    if (status.kind === 'done') {
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      resultRef.current?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+      resultRef.current?.focus({ preventScroll: true });
+    }
+  }, [status]);
+
+  function toggle(id: string) {
+    setChecked((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmed = text.trim();
+    if (!trimmed && checked.size === 0) {
+      setStatus({ kind: 'error', message: 'Please tick at least one box, or tell us what the caller said.' });
+      return;
+    }
+    setStatus({ kind: 'loading' });
+    try {
+      const response = await fetch('/api/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: trimmed, checklist: [...checked] }),
+      });
+      const data: unknown = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const message = (data as { error?: string }).error ?? 'Something went wrong. Please try again.';
+        setStatus({ kind: 'error', message });
+        return;
+      }
+      setStatus({ kind: 'done', result: data as AnalysisResult });
+    } catch {
+      setStatus({ kind: 'error', message: 'Could not reach CallCheck. Check your internet. If you are on a suspicious call, hang up and call 1930.' });
+    }
+  }
+
+  function reset() {
+    window.speechSynthesis?.cancel();
+    setChecked(new Set());
+    setText('');
+    setStatus({ kind: 'idle' });
+    textAreaRef.current?.focus();
+  }
+
+  const loading = status.kind === 'loading';
+
+  return (
+    <>
+      <form
+        onSubmit={onSubmit}
+        noValidate
+        aria-describedby={status.kind === 'error' ? ids.error : undefined}
+        className="rounded-2xl border border-line bg-surface p-5 shadow-sm sm:p-7"
+      >
+        <h2 className="text-2xl font-bold">Check your call</h2>
+        <p className="mt-1 text-muted">Answer what you can. You do not need to fill everything.</p>
+
+        <fieldset className="mt-6">
+          <legend className="mb-3 flex items-center gap-2 text-lg font-bold">
+            <StepBadge n={1} /> Tick everything that happened
+          </legend>
+          <div className="grid gap-2 md:grid-cols-2">
+            {questions.map(({ id, question }) => {
+              const isChecked = checked.has(id);
+              return (
+                <label
+                  key={id}
+                  className={`flex cursor-pointer items-start gap-3 rounded-xl border-2 p-3 transition-colors ${
+                    isChecked ? 'border-danger bg-danger-soft' : 'border-line bg-surface hover:border-muted'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    name="checklist"
+                    value={id}
+                    checked={isChecked}
+                    onChange={() => toggle(id)}
+                    className="mt-1 size-6 shrink-0 accent-danger"
+                  />
+                  <span>{question}</span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+
+        <div className="mt-6">
+          <label htmlFor={ids.text} className="mb-2 flex flex-wrap items-center gap-2 text-lg font-bold">
+            <StepBadge n={2} /> What did the caller say or send? <span className="font-normal text-muted">(optional)</span>
+          </label>
+          <textarea
+            id={ids.text}
+            ref={textAreaRef}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            maxLength={MAX_LENGTH}
+            rows={5}
+            aria-describedby={ids.help}
+            placeholder="Example: A man from Mumbai Police said a parcel in my name has drugs, I am under digital arrest and must stay on a Skype video call…"
+            className="w-full resize-y rounded-xl border-2 border-line bg-surface p-3 text-ink placeholder:text-muted/80 focus:border-focus"
+          />
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+            <p id={ids.help} className="text-sm text-muted">
+              {text.length}/{MAX_LENGTH} characters. Never type your OTP, PIN or bank password.
+            </p>
+            {voice.supported && (
+              <button
+                type="button"
+                onClick={voice.toggle}
+                aria-pressed={voice.listening}
+                className={`inline-flex min-h-12 items-center gap-2 rounded-xl border-2 px-4 font-bold ${
+                  voice.listening ? 'border-danger text-danger' : 'border-line'
+                }`}
+              >
+                <span aria-hidden="true">🎤</span>
+                {voice.listening ? 'Stop listening' : 'Speak instead'}
+              </button>
+            )}
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Try an example">
+            <span className="text-muted">Try an example:</span>
+            {EXAMPLES.map((example) => (
+              <button
+                key={example.id}
+                type="button"
+                onClick={() => {
+                  setText(example.text);
+                  textAreaRef.current?.focus();
+                }}
+                className="min-h-10 rounded-full border border-line bg-surface-soft px-3 hover:border-muted"
+              >
+                {example.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {status.kind === 'error' && (
+          <p id={ids.error} role="alert" className="mt-4 font-bold text-danger">
+            {status.message}
+          </p>
+        )}
+
+        <button
+          type="submit"
+          disabled={loading}
+          aria-busy={loading}
+          className="mt-6 min-h-16 w-full rounded-xl bg-primary px-6 text-xl font-bold text-on-primary hover:opacity-90 disabled:cursor-progress disabled:opacity-60"
+        >
+          {loading ? 'Checking…' : 'Check now'}
+        </button>
+      </form>
+
+      <div aria-live="polite">
+        {status.kind === 'done' && <ResultCard ref={resultRef} result={status.result} onReset={reset} />}
+      </div>
+    </>
+  );
+}
+
+function StepBadge({ n }: { n: number }) {
+  return (
+    <span aria-hidden="true" className="inline-grid size-7 shrink-0 place-items-center rounded-full bg-brand text-sm font-bold text-bg">
+      {n}
+    </span>
+  );
+}
