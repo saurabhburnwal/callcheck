@@ -37,7 +37,7 @@ Victims are scared and rushed, and many are not tech-savvy. They need **one clea
  Next.js API route  /api/analyze   (server only; API key never reaches the browser)
    ├─ 1. Validate input, rate-limit per IP, 16 KB body limit
    ├─ 2. Rule engine: 10 known digital arrest tactics (regex + weights)  ── always runs
-   ├─ 3. Gemini keys → Groq (JSON output, 8s per try, 14s total)            ── if configured
+   ├─ 3. Gemini keys → Groq (JSON, 8s per try, no new try after 14s)          ── if configured
    └─ 4. Merge, safety-first: the AI can raise the risk but NEVER lower it below the rules
    ▼
  Verdict: SCAM / SUSPICIOUS / LOW_RISK  +  risk score
@@ -66,7 +66,7 @@ Victims are scared and rushed, and many are not tech-savvy. They need **one clea
 
 ## Features
 
-- **Answers in about 2 seconds** with Gemini Flash-Lite. If every AI provider is slow (14s budget), the rule engine answers instantly.
+- **Answers in about 2 seconds** with Gemini Flash-Lite. If the AI is slow, the browser stops waiting after 15s and the rule engine answers on the phone.
 - **Works without typing.** Tick yes/no questions, or tap **Speak instead of typing**. The browser's live speech recognition (Indian English) is used when available. If it is missing or its service fails (for example Chromium, Brave or Linux builds), the app records the audio and **Gemini transcribes it** through `/api/transcribe`, so voice typing works in every browser with a microphone.
 - **"On the call right now?" panel** with a one-tap **Call 1930** (National Cyber Crime Helpline).
 - **Read aloud** with **Google Cloud Text-to-Speech** (Indian English voice, slightly slower) through `/api/speak`, so it works even on devices with no installed voices. If the service is unavailable, the browser's own voice is used.
@@ -106,7 +106,7 @@ The prompt is in `src/lib/gemini.ts`. It is designed so the AI is useful to a fr
 - **Strict JSON schema.** `responseJsonSchema` forces a fixed shape: `verdict` (enum `SCAM` / `SUSPICIOUS` / `LOW_RISK`), `riskScore` (0–100), `scamType`, `summary`, `redFlags` (≤ 6, each with a quote from the user's text and a reason), `whatToSay` (a short script to say out loud), and `whatToDoNow` (2–5 steps in priority order). The server then **sanitises** the output: verdict whitelist, clamped score, trimmed lengths.
 - **Rules are a floor the AI cannot lower.** The rule engine runs first on every request. The final verdict is the *more severe* of the rules and the AI. If the rules say SCAM and the AI says LOW_RISK (for example after a prompt injection), the answer stays SCAM and the verified advice is shown instead of the AI's softer wording.
 - **Low temperature (0.2)** for consistent, factual answers. Transcription uses temperature 0.
-- **Failover order:** Gemini key 1 → other Gemini keys (rotated; a `429` moves on at once and that key rests 60s) → Groq → rule engine. Each try has 8s and the whole chain has 14s. The browser waits up to 15s, then runs the same rules on the phone. The result shows which engine answered.
+- **Failover order:** Gemini keys in rotation (round robin; a `429` moves on at once and that key rests 60s) → Groq → rule engine. Each try has 8s, and no new try starts after 14s. The browser waits up to 15s, then runs the same rules on the phone. The result shows which engine answered.
 
 ## Security
 
@@ -146,7 +146,7 @@ Read aloud uses Google Cloud Text-to-Speech. Locally, set `GCP_ACCESS_TOKEN=$(gc
 
 1. **Gemini**: one or more keys in `GEMINI_API_KEYS` (comma-separated). Requests rotate across keys. SDK retries are turned off, so a `429` moves to the next key at once, and that key rests for 60 seconds.
 2. **Groq** (`GROQ_API_KEY`, OpenAI-compatible JSON mode) is used only when every Gemini key fails.
-3. **Rule engine**: if every AI provider fails, or after a 14-second total budget, the rules answer. The user always gets a verdict.
+3. **Rule engine**: if every AI provider fails, or no try can start within the 14-second budget, the rules answer. The user always gets a verdict.
 
 The result shows which engine answered.
 
