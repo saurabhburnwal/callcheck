@@ -7,6 +7,7 @@ import { analyze, type AnalysisResult } from '@/lib/analyze';
 import { EXAMPLES } from '@/lib/examples';
 import { detectRedFlags } from '@/lib/rules';
 import { sharedTextFromSearch } from '@/lib/share';
+import { DocumentCheck } from './DocumentCheck';
 import { FamilyContact } from './FamilyContact';
 import { ResultCard } from './ResultCard';
 
@@ -252,6 +253,11 @@ export function ScamChecker() {
             </span>
             <Chevron className="text-danger" />
           </button>
+        </div>
+
+        {/* Secondary: checking a photo of a "warrant" or ID card sent on WhatsApp. */}
+        <div className="mt-10">
+          <DocumentCheck />
         </div>
       </div>
     );
