@@ -2,43 +2,48 @@
 
 /* Design tokens. Light by default, dark when the device prefers it. */
 :root {
-  --bg: #f6f3ec;
+  /* Warm, calm light theme: a trusted companion, not a security dashboard. */
+  --bg: #faf9f5;
   --surface: #ffffff;
-  --surface-soft: #fbf6e9;
-  --ink: #13202e;
-  --muted: #4a5563;
-  --line: #d8d2c4;
-  --brand: #0f2a43;
-  --accent: #f2b63a;
-  --primary: #0f5ea8;
+  --surface-soft: #f3f1ea;
+  --ink: #19352c;
+  --muted: #59675e;
+  --line: #d6dbd3;
+  --brand: #24654e;
+  --accent: #24654e;
+  --primary: #24654e;
+  --primary-soft: #e6efe9;
   --on-primary: #ffffff;
-  --danger: #b3261e;
-  --danger-soft: #fdecea;
-  --warn: #8a5a00;
-  --warn-soft: #fff4d6;
-  --ok: #1d6b3a;
-  --ok-soft: #e6f4ea;
+  /* Muted red, kept for urgent warnings only. */
+  --danger: #a3392f;
+  --danger-soft: #f8ebe8;
+  --warn: #7a4f00;
+  --warn-soft: #fbf1dc;
+  --ok: #24654e;
+  --ok-soft: #e6efe9;
   --focus: #0b57d0;
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0d1620;
-    --surface: #15212e;
-    --surface-soft: #1c2a38;
-    --ink: #eef2f6;
-    --muted: #b3bdc8;
-    --line: #2d3d4e;
-    --brand: #f2b63a;
-    --primary: #5aa9f0;
-    --on-primary: #0d1620;
-    --danger: #ff8a80;
-    --danger-soft: #3a1d1c;
+    --bg: #121a16;
+    --surface: #1a2520;
+    --surface-soft: #202d27;
+    --ink: #eef3ef;
+    --muted: #b8c4bc;
+    --line: #34443b;
+    --brand: #8fd1b1;
+    --accent: #8fd1b1;
+    --primary: #8fd1b1;
+    --primary-soft: #1f3a2e;
+    --on-primary: #10201a;
+    --danger: #ff9a8f;
+    --danger-soft: #3a1f1c;
     --warn: #ffd27a;
     --warn-soft: #3a2f14;
-    --ok: #7fd49b;
-    --ok-soft: #173023;
+    --ok: #8fd1b1;
+    --ok-soft: #1f3a2e;
     --focus: #8ab4f8;
     color-scheme: dark;
   }
@@ -54,6 +59,7 @@
   --color-brand: var(--brand);
   --color-accent: var(--accent);
   --color-primary: var(--primary);
+  --color-primary-soft: var(--primary-soft);
   --color-on-primary: var(--on-primary);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
@@ -82,6 +88,11 @@ body {
 :focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 3px;
+}
+
+/* Headings get focus only so screen readers follow screen changes; they are not controls. */
+[tabindex="-1"]:focus {
+  outline: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

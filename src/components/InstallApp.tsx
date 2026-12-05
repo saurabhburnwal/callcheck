@@ -46,15 +46,15 @@ export function InstallApp() {
   return (
     <section
       aria-label="Install CallCheck"
-      className="mt-4 flex flex-col gap-3 rounded-2xl border-2 border-brand bg-surface p-4 sm:flex-row sm:items-center sm:justify-between"
+      className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 sm:flex-row sm:items-center sm:justify-between"
     >
       <p>
-        <strong>Keep CallCheck on your phone.</strong> Open it in one tap next time someone calls. Works without internet.
+        <strong>Keep CallCheck on your phone.</strong> Open it in one tap next time. The safety questions also work without internet.
       </p>
       <button
         type="button"
         onClick={install}
-        className="inline-flex min-h-12 shrink-0 items-center justify-center rounded-xl bg-brand px-5 font-bold text-bg"
+        className="inline-flex min-h-12 shrink-0 items-center justify-center rounded-xl bg-primary px-5 font-bold text-on-primary"
       >
         Add to home screen
       </button>

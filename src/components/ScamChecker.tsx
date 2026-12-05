@@ -1,11 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useReadAloud } from '@/hooks/useReadAloud';
 import { useSpeechRecognition } from '@/hooks/useSpeechRecognition';
 import { analyze, type AnalysisResult } from '@/lib/analyze';
 import { EXAMPLES } from '@/lib/examples';
-import { detectRedFlags, type Verdict } from '@/lib/rules';
+import { detectRedFlags } from '@/lib/rules';
 import { sharedTextFromSearch } from '@/lib/share';
+import { FamilyContact } from './FamilyContact';
 import { ResultCard } from './ResultCard';
 
 const MAX_LENGTH = 4000;
@@ -16,25 +18,68 @@ const MAX_LENGTH = 4000;
  */
 const SERVER_WAIT_MS = 15_000;
 
-type Example = (typeof EXAMPLES)[number];
+/**
+ * The guided questions, one at a time, most telling first. Each id is a rule id in
+ * lib/rules.ts, so a "Yes" feeds the same detection logic as the old checklist.
+ */
+const GUIDED = [
+  {
+    id: 'authority_impersonation',
+    question: 'Did the caller say they are from the police, CBI, a court or the government?',
+    hint: 'Or from a courier company that then passed you to an "officer".',
+  },
+  {
+    id: 'digital_arrest',
+    question: 'Did the caller say you are under arrest?',
+    hint: 'For example "digital arrest", or that you committed a crime.',
+  },
+  {
+    id: 'money_demand',
+    question: 'Did they ask you to send money?',
+    hint: 'For example a fine, a deposit, or moving money to a "safe" account.',
+  },
+  {
+    id: 'sensitive_data',
+    question: 'Did they ask for an OTP, PIN or bank details?',
+    hint: 'Or ask you to install an app like AnyDesk or TeamViewer.',
+  },
+  {
+    id: 'secrecy',
+    question: 'Did they tell you not to tell anyone?',
+    hint: 'Not your family, your friends or your bank.',
+  },
+  {
+    id: 'stay_on_call',
+    question: 'Did they tell you to stay on the call and not hang up?',
+    hint: 'Or to keep your video camera on.',
+  },
+] as const;
 
-interface Question {
-  id: string;
-  question: string;
-}
+type Answer = 'yes' | 'no' | 'unsure';
+type View =
+  | { kind: 'home' }
+  | { kind: 'question'; index: number }
+  | { kind: 'describe'; fromQuestions: boolean }
+  | { kind: 'paid' }
+  | { kind: 'loading' }
+  | { kind: 'result'; result: AnalysisResult };
 
-type Status = { kind: 'idle' } | { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'done'; result: AnalysisResult };
+const card = 'flex min-h-16 w-full items-center justify-between gap-4 rounded-2xl border-2 px-5 py-4 text-left';
+const bigButton = 'inline-flex min-h-14 w-full items-center justify-center rounded-2xl px-5 py-3 text-center text-lg font-bold';
 
-/** The main flow: tick warning signs and/or describe the call, then get a verdict. */
-export function ScamChecker({ questions }: { questions: Question[] }) {
-  const [checked, setChecked] = useState<Set<string>>(new Set());
+/** The whole guided flow: home, questions, describe, already paid, and the result. */
+export function ScamChecker() {
+  const [view, setView] = useState<View>({ kind: 'home' });
+  const [answers, setAnswers] = useState<Record<string, Answer>>({});
   const [text, setText] = useState('');
-  const [status, setStatus] = useState<Status>({ kind: 'idle' });
+  const [error, setError] = useState<string | null>(null);
   const [sharedNotice, setSharedNotice] = useState(false);
-  const [pendingExample, setPendingExample] = useState<Example | null>(null);
-  const textAreaRef = useRef<HTMLTextAreaElement>(null);
+  const [online, setOnline] = useState(true);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const resultRef = useRef<HTMLElement>(null);
   const ids = { text: useId(), help: useId(), error: useId() };
+  const reader = useReadAloud();
+  const stopReading = reader.stop;
 
   const appendSpeech = useCallback((spoken: string) => {
     setText((current) => `${current} ${spoken}`.trim().slice(0, MAX_LENGTH));
@@ -55,61 +100,53 @@ export function ScamChecker({ questions }: { questions: Question[] }) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setText(shared);
       setSharedNotice(true);
+      setView({ kind: 'describe', fromQuestions: false });
       // Drop the shared text from the address bar and history.
       window.history.replaceState(null, '', window.location.pathname);
-      textAreaRef.current?.scrollIntoView({ block: 'center' });
-      textAreaRef.current?.focus({ preventScroll: true });
     }
   }, []);
 
+  // Tell the user honestly when only the on-phone check is available.
   useEffect(() => {
-    if (status.kind === 'done') {
-      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      resultRef.current?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
-      resultRef.current?.focus({ preventScroll: true });
-    }
-  }, [status]);
+    const update = () => setOnline(navigator.onLine);
+    update();
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
 
-  // Instant answer from the safety rules while the user ticks boxes or types: no server, no waiting.
-  const instantVerdict = useMemo<Verdict | null>(
-    () => (checked.size > 0 || text.trim() ? detectRedFlags(text, [...checked]).verdict : null),
-    [checked, text],
-  );
+  // Move focus to the new screen's heading (or the result), so screen readers and keyboards follow.
+  const screenKey = view.kind === 'question' ? `question-${view.index}` : view.kind;
+  const lastScreen = useRef(screenKey);
+  useEffect(() => {
+    // Not on first load (and not twice in React strict mode): only when the screen really changes.
+    if (lastScreen.current === screenKey) return;
+    lastScreen.current = screenKey;
+    stopReading();
+    window.scrollTo({ top: 0 });
+    if (screenKey === 'result') resultRef.current?.focus();
+    else headingRef.current?.focus();
+  }, [screenKey, stopReading]);
 
-  function applyExample(example: Example) {
-    setText(example.text);
-    setPendingExample(null);
-    textAreaRef.current?.focus();
-  }
+  const yesIds: string[] = GUIDED.map((q) => q.id).filter((id) => answers[id] === 'yes');
+  // A strong sign (e.g. "digital arrest", or an "officer" asking for money): show safety advice at once.
+  const strongSign = yesIds.length > 0 && detectRedFlags('', yesIds).verdict === 'SCAM';
 
-  function pickExample(example: Example) {
-    const ownText = text.trim() && !EXAMPLES.some((known) => known.text === text);
-    // Never silently wipe what the user typed or said about their own call.
-    if (ownText) setPendingExample(example);
-    else applyExample(example);
-  }
-
-  function toggle(id: string) {
-    setChecked((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
-
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const trimmed = text.trim();
-    if (!trimmed && checked.size === 0) {
-      setStatus({ kind: 'error', message: 'Please tick at least one box, or tell us what the caller said.' });
+  async function runCheck() {
+    const input = { text: text.trim(), checklist: yesIds };
+    if (!input.text && input.checklist.length === 0) {
+      // Nothing to send (all "No" / "Not sure"): the rules still give careful advice.
+      setView({ kind: 'result', result: await analyze(input, null) });
       return;
     }
-    setStatus({ kind: 'loading' });
-    const input = { text: trimmed, checklist: [...checked] };
+    setError(null);
+    setView({ kind: 'loading' });
     // No internet, or the server is busy/down: run the safety rules on the phone,
     // so a scared user always gets an answer.
-    const checkOnDevice = async () => setStatus({ kind: 'done', result: await analyze(input, null) });
+    const checkOnDevice = async () => setView({ kind: 'result', result: await analyze(input, null) });
     try {
       const response = await fetch('/api/analyze', {
         method: 'POST',
@@ -123,255 +160,408 @@ export function ScamChecker({ questions }: { questions: Question[] }) {
         return;
       }
       if (!response.ok) {
-        const message = (data as { error?: string }).error ?? 'Something went wrong. Please try again.';
-        setStatus({ kind: 'error', message });
+        setError((data as { error?: string }).error ?? 'Something went wrong. Please try again.');
+        setView({ kind: 'describe', fromQuestions: false });
         return;
       }
-      setStatus({ kind: 'done', result: data as AnalysisResult });
+      setView({ kind: 'result', result: data as AnalysisResult });
     } catch {
       await checkOnDevice();
     }
   }
 
-  function reset() {
-    window.speechSynthesis?.cancel();
-    setChecked(new Set());
-    setText('');
-    setSharedNotice(false);
-    setPendingExample(null);
-    setStatus({ kind: 'idle' });
-    textAreaRef.current?.focus();
+  function answer(index: number, value: Answer | null) {
+    const id = GUIDED[index].id;
+    setAnswers((current) => {
+      const next = { ...current };
+      if (value) next[id] = value;
+      else delete next[id];
+      return next;
+    });
+    if (index + 1 < GUIDED.length) setView({ kind: 'question', index: index + 1 });
+    else setView({ kind: 'describe', fromQuestions: true });
   }
 
-  const loading = status.kind === 'loading';
+  function onDescribeSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (view.kind === 'describe' && !view.fromQuestions && !text.trim() && yesIds.length === 0) {
+      setError('Please tell us a little about the call, or go back and answer the questions instead.');
+      return;
+    }
+    void runCheck();
+  }
 
-  return (
-    <>
-      <form
-        onSubmit={onSubmit}
-        noValidate
-        aria-describedby={status.kind === 'error' ? ids.error : undefined}
-        className="rounded-2xl border border-line bg-surface p-5 shadow-sm sm:p-7"
-      >
-        <h2 className="text-2xl font-bold">Check your call</h2>
-        <p className="mt-1 text-muted">Answer what you can. You do not need to fill everything.</p>
+  function reset() {
+    setAnswers({});
+    setText('');
+    setError(null);
+    setSharedNotice(false);
+    setView({ kind: 'home' });
+  }
 
-        <fieldset className="mt-6">
-          <legend className="mb-3 flex items-center gap-2 text-lg font-bold">
-            <StepBadge n={1} /> Tick everything that happened
-          </legend>
-          <p className="-mt-1 mb-3 text-muted">Not sure about one? Leave it empty.</p>
-          <div className="grid gap-2 md:grid-cols-2">
-            {questions.map(({ id, question }) => {
-              const isChecked = checked.has(id);
-              return (
-                <label
-                  key={id}
-                  className={`flex cursor-pointer items-start gap-3 rounded-xl border-2 p-3 transition-colors ${
-                    isChecked ? 'border-danger bg-danger-soft' : 'border-line bg-surface hover:border-muted'
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    name="checklist"
-                    value={id}
-                    checked={isChecked}
-                    onChange={() => toggle(id)}
-                    className="mt-1 size-6 shrink-0 accent-danger"
-                  />
-                  <span>{question}</span>
-                </label>
-              );
-            })}
-          </div>
-        </fieldset>
+  const heading = 'text-3xl font-extrabold leading-tight outline-none sm:text-4xl';
 
-        {instantVerdict && instantVerdict !== 'LOW_RISK' && status.kind !== 'done' && (
-          <InstantVerdict verdict={instantVerdict} loading={loading} />
+  if (view.kind === 'home') {
+    return (
+      <div className="pt-8">
+        <h1 ref={headingRef} tabIndex={-1} className={`${heading} lg:text-5xl`}>
+          Worried about a phone call?
+        </h1>
+        <p className="mt-3 text-xl text-muted">We&apos;ll help you understand what is happening and what to do next.</p>
+
+        <div className="mt-7 rounded-2xl bg-primary-soft p-5">
+          <p className="text-2xl font-bold text-primary">You can end the call.</p>
+          <p className="mt-1 text-lg">You don&apos;t have to send money or share personal information.</p>
+        </div>
+
+        {!online && (
+          <p role="status" className="mt-5 rounded-2xl border-2 border-warn bg-warn-soft p-4 text-lg">
+            <strong>You are offline.</strong> You can still answer the questions. We will check on this phone with our
+            safety rules (no AI).
+          </p>
         )}
 
-        <div className="mt-6">
-          <label htmlFor={ids.text} className="mb-2 flex flex-wrap items-center gap-2 text-lg font-bold">
-            <StepBadge n={2} /> What did the caller say or send? <span className="font-normal text-muted">(optional)</span>
-          </label>
+        <h2 className="mt-8 text-2xl font-bold">How can we help you?</h2>
+        <div className="mt-4 space-y-4">
+          <button
+            type="button"
+            onClick={() => setView({ kind: 'question', index: 0 })}
+            className={`${card} border-primary bg-primary text-on-primary`}
+          >
+            <span>
+              <span className="block text-2xl font-bold">Check a suspicious call</span>
+              <span className="mt-1 block text-lg opacity-90">Answer a few simple questions</span>
+            </span>
+            <Chevron />
+          </button>
+          <button
+            type="button"
+            onClick={() => setView({ kind: 'describe', fromQuestions: false })}
+            className={`${card} border-line bg-surface`}
+          >
+            <span>
+              <span className="block text-2xl font-bold">Tell us what happened</span>
+              <span className="mt-1 block text-lg text-muted">Speak or type in your own words</span>
+            </span>
+            <Chevron className="text-primary" />
+          </button>
+          <button type="button" onClick={() => setView({ kind: 'paid' })} className={`${card} border-line bg-surface`}>
+            <span>
+              <span className="block text-2xl font-bold text-danger">I&apos;ve already sent money</span>
+              <span className="mt-1 block text-lg text-muted">Get help immediately</span>
+            </span>
+            <Chevron className="text-danger" />
+          </button>
+        </div>
+      </div>
+    );
+  }
 
-          {/* Voice first: many users find speaking much easier than typing. */}
-          {voice.supported && (
-            <button
-              type="button"
-              onClick={voice.toggle}
-              disabled={voice.transcribing}
-              aria-pressed={voice.listening}
-              className={`mb-3 inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-xl border-2 px-4 text-lg font-bold sm:w-auto ${
-                voice.listening ? 'border-danger bg-danger-soft text-danger' : 'border-ink bg-surface'
-              }`}
-            >
-              <span aria-hidden="true">{voice.listening ? '⏹' : '🎤'}</span>
-              {voice.listening ? 'Stop listening' : 'Speak instead of typing'}
-            </button>
-          )}
-          {voice.listening && (
-            <p role="status" className="mb-3 rounded-lg bg-danger-soft px-3 py-2 font-semibold text-danger">
-              Listening… Say what the caller told you.
-              {voice.interim && <span className="mt-1 block font-normal italic text-ink">“{voice.interim}”</span>}
-            </p>
-          )}
-          {voice.transcribing && (
-            <p role="status" className="mb-3 rounded-lg bg-surface-soft px-3 py-2 font-semibold">
-              Writing down what you said…
-            </p>
-          )}
-          {voice.error && (
-            <p role="alert" className="mb-3 rounded-lg bg-warn-soft px-3 py-2 font-semibold text-warn">
-              {voice.error}
-            </p>
-          )}
-          {voice.ready && !voice.supported && (
-            <p className="mb-3 text-muted">
-              Voice typing does not work in this browser. You can tap the <span aria-hidden="true">🎤</span> microphone on
-              your phone keyboard instead.
-            </p>
-          )}
-
-          <textarea
-            id={ids.text}
-            ref={textAreaRef}
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            maxLength={MAX_LENGTH}
-            rows={5}
-            aria-describedby={ids.help}
-            placeholder="Type here what the caller said…"
-            className="w-full resize-y rounded-xl border-2 border-line bg-surface p-3 text-ink placeholder:text-muted focus:border-focus"
+  if (view.kind === 'question') {
+    const q = GUIDED[view.index];
+    const step = view.index + 1;
+    return (
+      <div className="pt-6">
+        <div className="flex items-center justify-between gap-3">
+          <BackButton
+            onClick={() => setView(view.index === 0 ? { kind: 'home' } : { kind: 'question', index: view.index - 1 })}
           />
-          {sharedNotice && (
-            <p role="status" className="mt-2 rounded-lg bg-warn-soft px-3 py-2 font-semibold text-warn">
-              We added the message you shared. Tick anything else that happened, then tap “Check now”.
-            </p>
-          )}
-          <p id={ids.help} className="mt-2 font-semibold">
-            Never type your OTP, PIN or bank password here.
-            {/* Only show the limit when it starts to matter. */}
-            {text.length > MAX_LENGTH - 500 && (
-              <span className="ml-1 font-normal text-muted">
-                ({MAX_LENGTH - text.length} letters left)
-              </span>
-            )}
+          <p className="text-muted">
+            Question {step} of {GUIDED.length}
           </p>
-          <div className="mt-3 flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="See a sample call">
-            <span className="text-muted">Not sure what to write? See a sample call:</span>
+        </div>
+        <div
+          className="mt-3 h-2.5 overflow-hidden rounded-full bg-line"
+          role="progressbar"
+          aria-label="Progress"
+          aria-valuemin={1}
+          aria-valuemax={GUIDED.length}
+          aria-valuenow={step}
+          aria-valuetext={`Question ${step} of ${GUIDED.length}`}
+        >
+          <div className="h-full rounded-full bg-primary" style={{ width: `${(step / GUIDED.length) * 100}%` }} />
+        </div>
+
+        {strongSign && <StrongSignAlert onSee={() => void runCheck()} />}
+
+        <h1 ref={headingRef} tabIndex={-1} className={`${heading} mt-8`}>
+          {q.question}
+        </h1>
+        <p className="mt-3 text-xl text-muted">{q.hint}</p>
+
+        <div className="mt-7 space-y-3" role="group" aria-label="Your answer">
+          {(
+            [
+              ['yes', 'Yes'],
+              ['no', 'No'],
+              ['unsure', 'I’m not sure'],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => answer(view.index, value)}
+              aria-pressed={answers[q.id] === value}
+              className={`${card} text-2xl font-bold ${answers[q.id] === value ? 'border-primary bg-primary-soft' : 'border-line bg-surface'}`}
+            >
+              {label}
+              <Chevron className="text-primary" />
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => (reader.speaking ? reader.stop() : void reader.speak(`${q.question} ${q.hint}`))}
+          className="mt-5 min-h-14 w-full rounded-2xl bg-primary-soft px-5 text-left text-lg font-bold text-primary"
+        >
+          {reader.speaking ? 'Stop reading' : 'Read this question aloud'}
+        </button>
+        {reader.speakError && (
+          <p role="alert" className="mt-2 font-semibold text-warn">
+            {reader.speakError}
+          </p>
+        )}
+        <div className="mt-4 flex flex-wrap gap-x-6 gap-y-1">
+          <button type="button" onClick={() => answer(view.index, null)} className="min-h-12 text-lg font-semibold text-primary underline">
+            Skip this question
+          </button>
+          <button
+            type="button"
+            onClick={() => setView({ kind: 'describe', fromQuestions: true })}
+            className="min-h-12 text-lg font-semibold text-primary underline"
+          >
+            Describe what happened instead
+          </button>
+        </div>
+        <p className="mt-4 text-lg text-muted">You can end a suspicious call at any time.</p>
+      </div>
+    );
+  }
+
+  if (view.kind === 'describe') {
+    return (
+      <form onSubmit={onDescribeSubmit} noValidate aria-describedby={error ? ids.error : undefined} className="pt-6">
+        <BackButton
+          onClick={() => setView(view.fromQuestions ? { kind: 'question', index: GUIDED.length - 1 } : { kind: 'home' })}
+        />
+        <h1 ref={headingRef} tabIndex={-1} className={`${heading} mt-4`}>
+          {view.fromQuestions ? 'Anything else to tell us?' : 'Tell us what happened'}
+        </h1>
+        <p className="mt-3 text-xl text-muted">
+          {view.fromQuestions
+            ? 'This is optional. You can skip it and see your result.'
+            : 'Speak or type what the caller said or sent. Short is fine.'}
+        </p>
+
+        {strongSign && <StrongSignAlert onSee={() => void runCheck()} />}
+
+        {/* Voice first: many users find speaking much easier than typing. */}
+        {voice.supported && (
+          <button
+            type="button"
+            onClick={voice.toggle}
+            disabled={voice.transcribing}
+            aria-pressed={voice.listening}
+            className={`mt-6 ${bigButton} border-2 disabled:opacity-60 ${
+              voice.listening ? 'border-danger bg-danger-soft text-danger' : 'border-primary bg-surface text-primary'
+            }`}
+          >
+            {voice.listening ? 'Stop listening' : 'Speak instead of typing'}
+          </button>
+        )}
+        {voice.listening && (
+          <p role="status" className="mt-3 rounded-xl bg-primary-soft px-4 py-3 text-lg font-semibold">
+            Listening… Say what the caller told you.
+            {voice.interim && <span className="mt-1 block font-normal italic">“{voice.interim}”</span>}
+          </p>
+        )}
+        {voice.transcribing && (
+          <p role="status" className="mt-3 rounded-xl bg-primary-soft px-4 py-3 text-lg font-semibold">
+            Writing down what you said…
+          </p>
+        )}
+        {voice.error && (
+          <p role="alert" className="mt-3 rounded-xl bg-warn-soft px-4 py-3 font-semibold text-warn">
+            {voice.error} You can type instead.
+          </p>
+        )}
+        {voice.ready && !voice.supported && (
+          <p className="mt-4 text-muted">
+            Voice typing does not work in this browser. You can use the microphone on your phone keyboard.
+          </p>
+        )}
+
+        <label htmlFor={ids.text} className="mt-6 block text-lg font-bold">
+          What did the caller say?
+        </label>
+        <textarea
+          id={ids.text}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          maxLength={MAX_LENGTH}
+          rows={5}
+          aria-describedby={ids.help}
+          placeholder="For example: They said they are from the police and I must pay a fine."
+          className="mt-2 w-full resize-y rounded-2xl border-2 border-line bg-surface p-4 text-lg text-ink placeholder:text-muted focus:border-primary"
+        />
+        {sharedNotice && (
+          <p role="status" className="mt-2 rounded-xl bg-primary-soft px-4 py-3 font-semibold">
+            We added the message you shared. Tap “Check this call” when you are ready.
+          </p>
+        )}
+        <p id={ids.help} className="mt-2 font-semibold">
+          Never type your OTP, PIN or bank password here.
+          {text.length > MAX_LENGTH - 500 && (
+            <span className="ml-1 font-normal text-muted">({MAX_LENGTH - text.length} letters left)</span>
+          )}
+        </p>
+
+        {!text.trim() && !view.fromQuestions && (
+          <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Try a sample call">
+            <span className="text-muted">Want to see how it works? Try a sample:</span>
             {EXAMPLES.map((example) => (
               <button
                 key={example.id}
                 type="button"
-                onClick={() => pickExample(example)}
-                className="min-h-10 rounded-full border border-line bg-surface-soft px-3 hover:border-muted"
+                onClick={() => setText(example.text)}
+                className="min-h-12 rounded-full border border-line bg-surface px-4"
               >
                 {example.label}
               </button>
             ))}
           </div>
-          {pendingExample && (
-            <div role="alert" className="mt-3 rounded-xl border-2 border-warn bg-warn-soft p-3">
-              <p className="font-bold text-warn">This will remove what you wrote about your call. Replace it with the sample?</p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPendingExample(null);
-                    textAreaRef.current?.focus();
-                  }}
-                  className="min-h-12 rounded-xl border-2 border-ink bg-surface px-4 font-bold"
-                >
-                  No, keep what I wrote
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applyExample(pendingExample)}
-                  className="min-h-12 rounded-xl border-2 border-line bg-surface px-4 font-bold"
-                >
-                  Yes, show the sample
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
+        )}
 
-        {status.kind === 'error' && (
-          <p id={ids.error} role="alert" className="mt-4 font-bold text-danger">
-            {status.message}
+        {error && (
+          <p id={ids.error} role="alert" className="mt-4 text-lg font-bold text-danger">
+            {error}
           </p>
         )}
 
-        <button
-          type="submit"
-          disabled={loading}
-          aria-busy={loading}
-          className="mt-6 min-h-16 w-full rounded-xl bg-primary px-6 text-xl font-bold text-on-primary hover:opacity-90 disabled:cursor-progress disabled:opacity-60"
-        >
-          {loading ? 'Checking…' : 'Check now'}
+        <button type="submit" className={`mt-6 ${bigButton} bg-primary text-on-primary`}>
+          {view.fromQuestions && !text.trim() ? 'See my result' : 'Check this call'}
         </button>
-        {loading && (
-          <p role="status" className="mt-3 text-center text-lg font-semibold">
-            This takes a few seconds. Please wait. If you are still on the call, hang up now.
-          </p>
+        {!online && (
+          <p className="mt-3 text-muted">You are offline. We will check on this phone with our safety rules (no AI).</p>
         )}
       </form>
+    );
+  }
 
-      <div aria-live="polite">
-        {status.kind === 'done' && <ResultCard ref={resultRef} result={status.result} onReset={reset} />}
-      </div>
-    </>
-  );
-}
-
-/** Shown as soon as the ticked boxes or typed words point to a scam, before any server call. */
-function InstantVerdict({ verdict, loading }: { verdict: Exclude<Verdict, 'LOW_RISK'>; loading: boolean }) {
-  const scam = verdict === 'SCAM';
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      // Sticky so it stays on screen while the user is still ticking the boxes above it.
-      // On phones it sits just above the fixed "Call 1930" bar, so it stays compact there.
-      className={`sticky bottom-[4.75rem] z-30 mt-5 rounded-2xl border-4 p-4 shadow-xl sm:p-5 lg:bottom-4 ${
-        scam ? 'border-danger bg-danger-soft' : 'border-warn bg-warn-soft'
-      }`}
-    >
-      <p className={`text-xl font-extrabold sm:text-2xl ${scam ? 'text-danger' : 'text-warn'}`}>
-        <span aria-hidden="true">{scam ? '⛔ ' : '⚠️ '}</span>
-        {scam ? 'This is a SCAM. Hang up now.' : 'Warning signs found. Do not send money.'}
-      </p>
-      <p className="mt-2 hidden text-lg font-semibold sm:block">
-        {scam
-          ? 'You are not under arrest. Real police never arrest anyone or ask for money on a call.'
-          : 'Do not share any OTP, PIN or bank details. Hang up and check with family first.'}
-      </p>
-      <div className="mt-3 grid gap-3 sm:mt-4 lg:grid-cols-2">
+  if (view.kind === 'paid') {
+    return (
+      <div className="pt-6">
+        <BackButton onClick={() => setView({ kind: 'home' })} />
+        <h1 ref={headingRef} tabIndex={-1} className={`${heading} mt-4 text-danger`}>
+          Act now. The first few hours matter most.
+        </h1>
+        <p className="mt-3 text-xl text-muted">Fast reporting can stop the money. Do these steps in order.</p>
+        <ol className="mt-6 space-y-6">
+          <PaidStep n={1} title="Call 1930 now">
+            <p>Tell them how much you sent, when, and the account or UPI ID you paid.</p>
+            <a href="tel:1930" className={`mt-3 ${bigButton} bg-danger text-white`}>
+              Call 1930 now
+            </a>
+          </PaidStep>
+          <PaidStep n={2} title="Call your bank">
+            <p>Use the number on your bank card or passbook. Ask them to block your account and cards.</p>
+          </PaidStep>
+          <PaidStep n={3} title="Report it online">
+            <p>Keep the transaction ID or a screenshot of the payment.</p>
+            <a
+              href="https://cybercrime.gov.in"
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`mt-3 ${bigButton} border-2 border-line bg-surface text-primary`}
+            >
+              Report at cybercrime.gov.in
+            </a>
+          </PaidStep>
+          <PaidStep n={4} title="Tell someone you trust">
+            <FamilyContact message="I sent money to someone who said they were police or an officer. I think it was a scam. Please call me now. Cyber fraud helpline: 1930." />
+          </PaidStep>
+        </ol>
+        <p className="mt-6 rounded-2xl bg-warn-soft p-4 text-lg">
+          <strong>Be careful:</strong> anyone who calls offering to get your money back for a fee is also a scammer.
+        </p>
         <button
-          type="submit"
-          disabled={loading}
-          aria-busy={loading}
-          className="min-h-14 rounded-xl bg-primary px-4 text-lg font-bold text-on-primary hover:opacity-90 disabled:cursor-progress disabled:opacity-60"
+          type="button"
+          onClick={() => setView({ kind: 'question', index: 0 })}
+          className="mt-6 min-h-12 text-lg font-semibold text-primary underline"
         >
-          {loading ? 'Checking…' : 'Show me what to say and do'}
+          Check the call too
         </button>
-        {/* Phones already have the fixed "Call 1930" bar at the bottom. */}
-        <a
-          href="tel:1930"
-          className="hidden min-h-14 items-center justify-center rounded-xl border-2 border-danger bg-danger px-4 text-center text-lg font-bold text-white lg:inline-flex"
-        >
-          Call 1930 after you hang up
-        </a>
       </div>
+    );
+  }
+
+  if (view.kind === 'loading') {
+    return (
+      <div className="pt-10" role="status" aria-live="polite">
+        <h1 ref={headingRef} tabIndex={-1} className={heading}>
+          Checking…
+        </h1>
+        <p className="mt-3 text-xl text-muted">This takes a few seconds.</p>
+        <p className="mt-6 rounded-2xl bg-primary-soft p-5 text-lg">
+          <strong>If you are still on the call, you can end it now.</strong> You do not need to send money or share any OTP.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="pt-6" aria-live="polite">
+      <ResultCard
+        ref={resultRef}
+        result={view.result}
+        onReset={reset}
+        onPaid={() => setView({ kind: 'paid' })}
+        wroteSomething={Boolean(text.trim())}
+      />
     </div>
   );
 }
 
-function StepBadge({ n }: { n: number }) {
+/** Shown as soon as an answer is a strong digital arrest sign, before any server call. */
+function StrongSignAlert({ onSee }: { onSee: () => void }) {
   return (
-    <span aria-hidden="true" className="inline-grid size-7 shrink-0 place-items-center rounded-full bg-brand text-sm font-bold text-bg">
-      {n}
-    </span>
+    <div role="alert" className="mt-6 rounded-2xl border-2 border-danger bg-danger-soft p-5">
+      <p className="text-2xl font-bold text-danger">This is likely a scam. You can end the call now.</p>
+      <p className="mt-2 text-lg">Real police never arrest anyone or ask for money on a phone or video call.</p>
+      <button type="button" onClick={onSee} className={`mt-4 ${bigButton} bg-danger text-white`}>
+        See what to do now
+      </button>
+    </div>
+  );
+}
+
+function PaidStep({ n, title, children }: { n: number; title: string; children: ReactNode }) {
+  return (
+    <li className="flex gap-4">
+      <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-full bg-danger-soft font-bold text-danger">
+        {n}
+      </span>
+      <div className="min-w-0 flex-1 text-lg">
+        <h2 className="text-xl font-bold">{title}</h2>
+        <div className="mt-1">{children}</div>
+      </div>
+    </li>
+  );
+}
+
+function BackButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="inline-flex min-h-12 items-center gap-2 text-lg font-bold text-primary">
+      <span aria-hidden="true">‹</span> Back
+    </button>
+  );
+}
+
+function Chevron({ className = '' }: { className?: string }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className={`size-7 shrink-0 ${className}`} fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="m9 6 6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }
