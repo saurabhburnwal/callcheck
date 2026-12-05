@@ -32,7 +32,6 @@ export function useReadAloud() {
     };
   }, []);
 
-  useEffect(() => () => audioRef.current?.pause(), []);
 
   const stop = useCallback(() => {
     requestRef.current += 1;
@@ -44,6 +43,9 @@ export function useReadAloud() {
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     setSpeaking(false);
   }, []);
+
+  // Leaving the screen (unmount) cancels any pending or playing read-aloud, like Stop.
+  useEffect(() => () => stop(), [stop]);
 
   /** Fallback: the browser's own voice. Many Linux desktops have none, so detect silence. */
   const speakWithBrowser = useCallback((message: string, lang: ReadLang, voice: SpeechSynthesisVoice | null) => {
