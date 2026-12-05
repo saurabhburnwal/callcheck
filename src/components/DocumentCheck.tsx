@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type ChangeEvent } from 'react';
+import { DOCUMENT_TYPES, MAX_DOCUMENT_BYTES, PDF_TYPE } from '@/lib/document-formats';
 import type { DocumentResult } from '@/lib/document';
 
 const MAX_SIDE = 1600;
@@ -32,6 +33,26 @@ async function shrink(file: File): Promise<string> {
   return canvas.toDataURL('image/jpeg', 0.85).split(',')[1] ?? '';
 }
 
+async function prepareUpload(file: File) {
+  if (file.type !== PDF_TYPE) {
+    try {
+      const image = await shrink(file);
+      if (image) return { image, mimeType: 'image/jpeg' };
+    } catch {
+      // Some browsers can upload a supported image even when their decoder cannot open it.
+    }
+  }
+  if (!DOCUMENT_TYPES.includes(file.type)) throw new Error('Please choose a PDF or take a screenshot.');
+  if (file.size > MAX_DOCUMENT_BYTES) throw new Error('Choose a file under 4 MiB or take a screenshot.');
+  const image = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1]);
+    reader.onerror = () => reject(new Error('This file could not be opened. Please choose it again.'));
+    reader.readAsDataURL(file);
+  });
+  return { image, mimeType: file.type };
+}
+
 /** "Got a warrant or ID card on WhatsApp?": upload a photo and Gemini checks it for forgery. */
 export function DocumentCheck() {
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
@@ -52,30 +73,37 @@ export function DocumentCheck() {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setStatus({ kind: 'error', message: 'Please choose a photo or screenshot.' });
+    setPreview(null);
+    if (file.type !== PDF_TYPE && !file.type.startsWith('image/')) {
+      setStatus({ kind: 'error', message: 'Please choose a photo or PDF.' });
       return;
     }
-    setPreview(URL.createObjectURL(file));
+    setPreview(file.type === PDF_TYPE ? null : URL.createObjectURL(file));
     setStatus({ kind: 'loading' });
     try {
-      const image = await shrink(file);
+      let upload;
+      try {
+        upload = await prepareUpload(file);
+      } catch (error) {
+        setStatus({ kind: 'error', message: error instanceof Error ? error.message : 'Please choose the file again.' });
+        return;
+      }
       const response = await fetch('/api/check-document', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ image, mimeType: 'image/jpeg' }),
+        body: JSON.stringify(upload),
         signal: AbortSignal.timeout(WAIT_MS),
       });
       const data = (await response.json().catch(() => null)) as (DocumentResult & { error?: string }) | null;
       if (!response.ok || !data || data.error) {
-        setStatus({ kind: 'error', message: data?.error || 'We could not check this photo. Please try again.' });
+        setStatus({ kind: 'error', message: data?.error || 'We could not check this file. Please try again.' });
         return;
       }
       setStatus({ kind: 'done', result: data });
     } catch {
       setStatus({
         kind: 'error',
-        message: 'We could not check this photo right now. Police never send warrants on WhatsApp. If in doubt, call 1930.',
+        message: 'We could not check this file right now. Police never send warrants on WhatsApp. If in doubt, call 1930.',
       });
     }
   }
@@ -92,20 +120,20 @@ export function DocumentCheck() {
         Got a warrant or ID card on WhatsApp?
       </h2>
       <p className="mt-2 text-lg text-muted">
-        Scammers send fake arrest warrants, police ID cards and notices. Take a photo or screenshot and we will check it.
-        The photo is not stored.
+        Scammers send fake arrest warrants, police ID cards and notices. Choose a photo, screenshot or PDF to check for warning signs.
+        CallCheck does not save the file. PDFs can be up to 4 MiB.
       </p>
 
       <label
         htmlFor={ids.input}
         className="mt-4 flex min-h-14 cursor-pointer items-center justify-center gap-2 rounded-xl bg-primary px-5 text-xl font-bold text-on-primary focus-within:outline focus-within:outline-2 focus-within:outline-offset-2"
       >
-        <span aria-hidden="true">📷</span> {status.kind === 'idle' ? 'Check a photo' : 'Check another photo'}
+        <span aria-hidden="true">📷</span> {status.kind === 'idle' ? 'Check a photo or PDF' : 'Check another file'}
         <input
           ref={inputRef}
           id={ids.input}
           type="file"
-          accept="image/*"
+          accept="image/*,application/pdf"
           className="sr-only"
           onChange={onFile}
           disabled={status.kind === 'loading'}
@@ -119,7 +147,7 @@ export function DocumentCheck() {
       )}
 
       <div aria-live="polite" className="mt-4">
-        {status.kind === 'loading' && <p className="text-lg font-semibold text-ink">Checking the photo…</p>}
+        {status.kind === 'loading' && <p className="text-lg font-semibold text-ink">Checking the file…</p>}
 
         {status.kind === 'error' && (
           <div ref={resultRef} tabIndex={-1} role="alert" className="rounded-xl bg-warn-soft p-4 text-lg text-ink outline-none">

@@ -13,8 +13,8 @@ Users: elderly parents, first-time smartphone users, students and job seekers wh
 
 - Answer simple yes/no questions about the call (no typing needed).
 - Speak or type what the caller said. Google Gemini explains the verdict and quotes the exact warning-sign words.
-- Check a photo of a fake "arrest warrant", ID card or notice sent on WhatsApp. Gemini vision looks for forgery signs.
-- Get a verdict (SCAM, SUSPICIOUS or LOW_RISK), a risk score from 0 to 100, a sentence to say before hanging up, and numbered next steps.
+- Check a photo or PDF of a suspected fake "arrest warrant", ID card or notice sent on WhatsApp. Gemini vision looks for forgery signs.
+- Get a verdict (SCAM, SUSPICIOUS or LOW_RISK), a sentence to say before hanging up, and numbered next steps.
 - "I've already sent money": steps to act in the first hours (call 1930, call the bank, report at cybercrime.gov.in, keep proof).
 - One tap: Call 1930, report at cybercrime.gov.in, alert family on WhatsApp, read the result aloud, bigger text.
 - Install as a phone app (PWA), share a WhatsApp or SMS message straight into it, and use it offline.
@@ -25,7 +25,7 @@ Users: elderly parents, first-time smartphone users, students and job seekers wh
 - Structured JSON output with a response schema, temperature 0.2, and a system prompt written for frightened, non-technical users.
 - User text and text inside photos are fenced and treated as untrusted data, to reduce the risk of following embedded instructions.
 - A rule engine checks 10 known digital arrest tactics. It is a safety floor: the AI can raise the risk but never lower it.
-- Failover: several Gemini keys rotate, then Groq, then the rule engine. If the AI is down, the user still gets a rules-based assessment and prewritten safety advice.
+- Text checks can use another Gemini key, then Groq, then the rule engine. Document checks use Gemini and show cautionary advice if the document cannot be read. If the AI is down, the user still gets a rules-based assessment and prewritten safety advice.
 
 ## Privacy and safety
 

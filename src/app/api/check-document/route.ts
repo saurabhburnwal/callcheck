@@ -1,6 +1,7 @@
+import { isTrustedPost } from '@/lib/request-origin';
 import { NextResponse } from 'next/server';
 import { InputError } from '@/lib/analyze';
-import { MAX_IMAGE_BASE64, checkDocument, getDocumentReader, validateDocumentInput } from '@/lib/document';
+import { DocumentSizeError, MAX_IMAGE_BASE64, checkDocument, getDocumentReader, validateDocumentInput } from '@/lib/document';
 import { clientIp, createRateLimiter } from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
@@ -18,6 +19,7 @@ function error(message: string, status: number, headers?: HeadersInit) {
 
 /** POST { image: base64, mimeType }: reads the photo with Gemini, checks it with the rules. Nothing is stored. */
 export async function POST(request: Request) {
+  if (!isTrustedPost(request)) return error('Please open CallCheck to run this check.', 403);
   const limit = rateLimit(clientIp(request.headers));
   if (!limit.allowed) {
     return error(`Too many checks. Please wait a minute and try again. ${SAFETY_HINT}`, 429, {
@@ -26,9 +28,9 @@ export async function POST(request: Request) {
   }
 
   const declared = Number(request.headers.get('content-length') ?? 0);
-  if (declared > MAX_BODY_BYTES) return error('That photo is too large. Please try a smaller one.', 413);
+  if (declared > MAX_BODY_BYTES) return error('That file is too large. Please try a smaller one.', 413);
   const raw = await request.text();
-  if (Buffer.byteLength(raw, 'utf8') > MAX_BODY_BYTES) return error('That photo is too large. Please try a smaller one.', 413);
+  if (Buffer.byteLength(raw, 'utf8') > MAX_BODY_BYTES) return error('That file is too large. Please try a smaller one.', 413);
 
   let body: unknown;
   try {
@@ -42,6 +44,7 @@ export async function POST(request: Request) {
     const result = await checkDocument(input, getDocumentReader(), (message) => console.warn(message));
     return NextResponse.json(result, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
+    if (err instanceof DocumentSizeError) return error(err.message, 413);
     if (err instanceof InputError) return error(err.message, 400);
     console.error(err);
     return error(`Something went wrong. ${SAFETY_HINT}`, 500);

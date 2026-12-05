@@ -1,3 +1,4 @@
+import { isTrustedPost } from '@/lib/request-origin';
 import { NextResponse } from 'next/server';
 import { InputError, analyze, validateInput } from '@/lib/analyze';
 import { getGeminiAnalyzer } from '@/lib/gemini';
@@ -15,6 +16,7 @@ function error(message: string, status: number, headers?: HeadersInit) {
 }
 
 export async function POST(request: Request) {
+  if (!isTrustedPost(request)) return error('Please open CallCheck to run this check.', 403);
   const limit = rateLimit(clientIp(request.headers));
   if (!limit.allowed) {
     return error(`Too many checks. Please wait a minute and try again. ${SAFETY_HINT}`, 429, {

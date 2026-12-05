@@ -276,7 +276,7 @@ export function ScamChecker() {
           <p><strong>This is likely a scam.</strong> The check flagged the request to move savings into a “verification account.”</p>
           <p><strong>First step from this check:</strong> “Cut the phone call immediately and turn off your phone or camera.”</p>
           <p><strong>Words to end the call:</strong> “I know this is a fake call. I am hanging up right now.”</p>
-          <p className="text-muted">Sample call checked online by Google Gemini and CallCheck safety rules.</p>
+          <p className="text-muted">Sample call checked online by Google Gemini and CallCheck safety rules. The rules look for 10 digital arrest tactics, including secrecy and demands for money. AI can raise the warning level and must preserve any stronger warning from the rules.</p>
         </section>
       </div>
     );
@@ -408,7 +408,11 @@ export function ScamChecker() {
         )}
         {voice.error && (
           <p role="alert" className="mt-3 rounded-xl bg-warn-soft px-4 py-3 font-semibold text-warn">
-            {voice.error} You can type instead.
+            {voice.error} On a call? You can type or use the guided questions.
+            <button type="button" className="block min-h-12 font-semibold underline"
+              onClick={() => setView({ kind: 'question', index: 0 })}>
+              Use Yes/No questions
+            </button>
           </p>
         )}
         {voice.ready && !voice.supported && (

@@ -11,9 +11,7 @@ export function HowItWorks() {
   return (
     <details className="mx-auto mt-10 max-w-3xl px-4 pb-10 text-lg text-ink">
       <summary className="flex min-h-12 cursor-pointer items-center text-lg font-semibold text-muted">
-        <h2 className="inline text-lg font-semibold">
-          How CallCheck works (for the curious)
-        </h2>
+        See the warning signs and how the check works
       </summary>
       <div className="mt-4 space-y-6">
         <p>
@@ -47,15 +45,14 @@ export function HowItWorks() {
               reads it and quotes the exact words that are warning signs.
             </li>
             <li>
-              <strong>Check a photo</strong> of the &quot;arrest warrant&quot;,
+              <strong>Check a photo or PDF</strong> of the &quot;arrest warrant&quot;,
               ID card or notice sent on WhatsApp. Gemini vision looks for signs
               of forgery such as spelling mistakes, Gmail addresses and payment
               demands.
             </li>
           </ol>
           <p className="mt-2">
-            You get a clear verdict (Scam, Suspicious or Low risk), a risk
-            score, a sentence to say before hanging up, and numbered next steps.
+            You get a plain-language assessment, a sentence to say before hanging up, and numbered next steps.
             If money was already sent, CallCheck shows how to act fast to stop
             it.
           </p>

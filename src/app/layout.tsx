@@ -1,9 +1,9 @@
 import type { Metadata, Viewport } from 'next';
-import { Inter } from 'next/font/google';
-import { SITE_URL } from './robots';
+import localFont from 'next/font/local';
+import { SITE_URL } from '@/lib/site';
 import './globals.css';
 
-const inter = Inter({ variable: '--font-inter', subsets: ['latin'], display: 'swap' });
+const inter = localFont({ src: './fonts/inter-latin.woff2', weight: '100 900', variable: '--font-inter', display: 'swap' });
 
 export const metadata: Metadata = {
   title: 'CallCheck – Spot Digital Arrest Scams',
@@ -23,14 +23,13 @@ export const metadata: Metadata = {
     title: 'CallCheck – Spot Digital Arrest Scams',
     description:
       'A "police" or "CBI" call says you are under digital arrest? Check the warning signs and get words to end the call. Free, no sign-up.',
-    images: [{ url: '/icon-512.png', width: 512, height: 512, alt: 'CallCheck shield logo' }],
     locale: 'en_IN',
   },
   twitter: {
-    card: 'summary',
+    card: 'summary_large_image',
     title: 'CallCheck – Spot Digital Arrest Scams',
     description: 'Check a "police" call for digital arrest scam tactics and see what to do next.',
-    images: ['/icon-512.png'],
+    images: ['/opengraph-image'],
   },
 };
 

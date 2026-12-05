@@ -194,7 +194,7 @@ export function ResultCard({
           ? 'Checked online by Google Gemini AI and CallCheck safety rules.'
           : result.source === 'groq+rules'
             ? 'Checked online by AI (Groq) and CallCheck safety rules.'
-            : 'Checked on this phone with CallCheck safety rules (no AI). The steps above are still correct.'}{' '}
+            : 'Checked with CallCheck safety rules (no AI).'}{' '}
         Safety guidance, not identity verification.
       </p>
     </section>

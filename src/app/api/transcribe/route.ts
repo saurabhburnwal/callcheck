@@ -1,3 +1,4 @@
+import { isTrustedPost } from '@/lib/request-origin';
 import { NextResponse } from 'next/server';
 import { clientIp, createRateLimiter } from '@/lib/rate-limit';
 import { MAX_AUDIO_BYTES, baseAudioType, transcribeAudio } from '@/lib/voice';
@@ -16,6 +17,7 @@ function error(message: string, status: number) {
  * The transcript is untrusted text: it only fills the text box, and goes through /api/analyze like typed text.
  */
 export async function POST(request: Request) {
+  if (!isTrustedPost(request)) return error('Please open CallCheck to run this check.', 403);
   if (!rateLimit(clientIp(request.headers)).allowed) return error('Too many recordings. Please type instead.', 429);
 
   const mimeType = baseAudioType(request.headers.get('content-type'));

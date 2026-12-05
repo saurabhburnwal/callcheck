@@ -1,3 +1,4 @@
+import { isTrustedPost } from '@/lib/request-origin';
 import { NextResponse } from 'next/server';
 import { clientIp, createRateLimiter } from '@/lib/rate-limit';
 import { MAX_SPEAK_CHARS, SPEAK_LANGS, synthesizeSpeech, type SpeakLang } from '@/lib/voice';
@@ -12,6 +13,7 @@ function error(message: string, status: number) {
 
 /** POST { text, lang } -> MP3 audio. On any failure the page falls back to the browser's own voice. */
 export async function POST(request: Request) {
+  if (!isTrustedPost(request)) return error('Please open CallCheck to run this check.', 403);
   if (!rateLimit(clientIp(request.headers)).allowed) return error('Too many requests.', 429);
 
   let body: unknown;

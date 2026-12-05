@@ -1,6 +1,6 @@
 import type { MetadataRoute } from 'next';
 
-export const SITE_URL = 'https://callcheck-543269756387.asia-south1.run.app';
+import { SITE_URL } from '@/lib/site';
 
 /** Allow every crawler, including AI readers, on the public pages. The API is not for crawling. */
 export default function robots(): MetadataRoute.Robots {
